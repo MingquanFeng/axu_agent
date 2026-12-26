@@ -4019,7 +4019,7 @@ function connect() {
         openHistory.className = "history-action";
         openHistory.textContent = "查看历史会话";
         openHistory.addEventListener("click", () => {
-          historyDialog.showModal();
+          openModalDialog(historyDialog);
           void loadThreadHistory(true);
           void loadRunHistory(true);
         });
@@ -4149,7 +4149,7 @@ document.querySelectorAll(".nav-item[data-nav-target]").forEach((button) => {
       return;
     }
     if (targetId === "history") {
-      historyDialog.showModal();
+      openModalDialog(historyDialog);
       void loadThreadHistory(true);
       void loadRunHistory(true);
       return;
@@ -4229,7 +4229,7 @@ sidebarSettingsButton.addEventListener("click", () => {
     else item.removeAttribute("aria-current");
   });
   document.querySelector("main.chat-app").dataset.railOpen = "false";
-  settingsDialog.showModal();
+  openModalDialog(settingsDialog);
 });
 
 settingsDialog.addEventListener("close", () => {
@@ -4242,10 +4242,90 @@ themeSelect.addEventListener("change", () => {
   try { localStorage.setItem("axu-theme", themeSelect.value); } catch { /* 本轮仍保留所选主题。 */ }
 });
 
+// 统一用非 top-layer 的 dialog.show() + 独立遮罩，规避 macOS WKWebView 中
+// showModal() 对多弹窗/flex 弹窗剪枝导致 Accessibility 子树丢失的问题。
+let modalBackdropEl = null;
+const boundModalDialogs = new WeakSet();
+
+function syncModalBackdropState() {
+  const anyOpen = Boolean(document.querySelector("dialog.axu-modal-open[open]"));
+  if (modalBackdropEl) modalBackdropEl.hidden = !anyOpen;
+  const mainApp = document.querySelector("main.chat-app");
+  if (mainApp) mainApp.inert = anyOpen;
+}
+
+function ensureModalBackdrop() {
+  if (modalBackdropEl) return modalBackdropEl;
+  modalBackdropEl = document.createElement("div");
+  modalBackdropEl.className = "axu-modal-backdrop";
+  modalBackdropEl.hidden = true;
+  modalBackdropEl.addEventListener("click", () => {
+    const openDialogs = Array.from(document.querySelectorAll("dialog.axu-modal-open[open]"));
+    const top = openDialogs[openDialogs.length - 1];
+    if (top && typeof top.close === "function") top.close();
+  });
+  document.body.appendChild(modalBackdropEl);
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    const openDialogs = Array.from(document.querySelectorAll("dialog.axu-modal-open[open]"));
+    const top = openDialogs[openDialogs.length - 1];
+    if (!top) return;
+    event.preventDefault();
+    if (typeof top.close === "function") top.close();
+    else {
+      top.removeAttribute("open");
+      top.classList.remove("axu-modal-open");
+      syncModalBackdropState();
+    }
+  });
+  return modalBackdropEl;
+}
+
+function openModalDialog(dialog) {
+  if (!dialog) return;
+  ensureModalBackdrop();
+  document.querySelectorAll("dialog.axu-modal-open[open]").forEach((other) => {
+    if (other !== dialog) {
+      other.classList.remove("axu-modal-open");
+      if (typeof other.close === "function") other.close();
+      else other.removeAttribute("open");
+    }
+  });
+  if (!boundModalDialogs.has(dialog)) {
+    boundModalDialogs.add(dialog);
+    dialog.addEventListener("close", () => {
+      dialog.classList.remove("axu-modal-open");
+      syncModalBackdropState();
+    });
+  }
+  dialog.setAttribute("role", "dialog");
+  dialog.removeAttribute("aria-modal");
+  dialog.classList.add("axu-modal-open");
+  if (!dialog.open) {
+    if (typeof dialog.show === "function") dialog.show();
+    else dialog.setAttribute("open", "");
+  }
+  syncModalBackdropState();
+  const focusTarget = dialog.querySelector("h2, .settings-close, .memory-close, button, input, textarea, select");
+  if (focusTarget instanceof HTMLElement) {
+    if (!focusTarget.hasAttribute("tabindex") && focusTarget.tagName === "H2") {
+      focusTarget.setAttribute("tabindex", "-1");
+    }
+    focusTarget.focus({ preventScroll: true });
+  }
+}
+
+function switchModalDialog(fromDialog, toDialog) {
+  if (fromDialog?.open) {
+    fromDialog.classList.remove("axu-modal-open");
+    fromDialog.close();
+  }
+  openModalDialog(toDialog);
+}
+
 openMemorySettingsButton.addEventListener("click", () => {
-  settingsDialog.close();
   resetMemoryForm();
-  memoryDialog.showModal();
+  switchModalDialog(settingsDialog, memoryDialog);
   void loadMemories();
 });
 async function loadWorkspaceRules() {
@@ -4264,8 +4344,7 @@ async function loadWorkspaceRules() {
   }
 }
 openWorkspaceRulesButton.addEventListener("click", () => {
-  settingsDialog.close();
-  workspaceRulesDialog.showModal();
+  switchModalDialog(settingsDialog, workspaceRulesDialog);
   void loadWorkspaceRules();
 });
 closeWorkspaceRulesDialogButton.addEventListener("click", () => workspaceRulesDialog.close());
@@ -4398,10 +4477,9 @@ async function loadSkills() {
 }
 
 openSkillsSettingsButton.addEventListener("click", () => {
-  settingsDialog.close();
   skillForm.hidden = true;
   skillInstallForm.hidden = true;
-  skillsDialog.showModal();
+  switchModalDialog(settingsDialog, skillsDialog);
   void loadSkills();
 });
 closeSkillsDialogButton.addEventListener("click", () => skillsDialog.close());
@@ -4620,11 +4698,10 @@ async function loadMcpSecrets() {
 }
 
 openMcpSettingsButton.addEventListener("click", () => {
-  settingsDialog.close();
   mcpForm.hidden = true;
   mcpSecretForm.hidden = true;
   syncMcpTransportFields();
-  mcpDialog.showModal();
+  switchModalDialog(settingsDialog, mcpDialog);
   void loadMcpServers();
   void loadMcpSecrets();
 });
@@ -4856,7 +4933,7 @@ async function loadTasks() {
 sidebarTasksButton.addEventListener("click", () => {
   editingTaskName = null;
   taskForm.hidden = true;
-  tasksDialog.showModal();
+  openModalDialog(tasksDialog);
   void loadTasks();
 });
 closeTasksDialogButton.addEventListener("click", () => tasksDialog.close());
@@ -4904,7 +4981,7 @@ async function openArtifactPreview(targetPath) {
   artifactPreviewTitle.textContent = "成果预览";
   artifactPreviewMeta.textContent = `加载中：${targetPath}`;
   artifactPreviewBody.innerHTML = "";
-  artifactPreviewDialog.showModal();
+  openModalDialog(artifactPreviewDialog);
   try {
     const resp = await serviceFetch(`/artifacts/preview?path=${encodeURIComponent(targetPath)}`);
     const data = await resp.json();
@@ -5192,8 +5269,7 @@ form.addEventListener("drop", (event) => {
   }
 });
 openHistorySettingsButton.addEventListener("click", () => {
-  settingsDialog.close();
-  historyDialog.showModal();
+  switchModalDialog(settingsDialog, historyDialog);
   void loadThreadHistory(true);
   void loadRunHistory(true);
 });
@@ -5279,8 +5355,7 @@ async function loadAgentSettings() {
 }
 
 openAgentSettingsButton?.addEventListener("click", () => {
-  settingsDialog.close();
-  agentSettingsDialog?.showModal();
+  switchModalDialog(settingsDialog, agentSettingsDialog);
   void loadAgentSettings();
 });
 closeAgentSettingsDialog?.addEventListener("click", () => agentSettingsDialog?.close());
@@ -5379,8 +5454,7 @@ async function loadDataUsage() {
 }
 
 openDataSettingsButton?.addEventListener("click", () => {
-  settingsDialog.close();
-  dataSettingsDialog?.showModal();
+  switchModalDialog(settingsDialog, dataSettingsDialog);
   void loadDataUsage();
 });
 closeDataSettingsDialog?.addEventListener("click", () => dataSettingsDialog?.close());
@@ -5464,7 +5538,7 @@ function requestDirectory(path) {
 }
 
 workingDirectoryButton?.addEventListener("click", () => {
-  if (savedDirectories.length > 1) directoryDialog.showModal();
+  if (savedDirectories.length > 1) openModalDialog(directoryDialog);
   else requestDirectory();
 });
 
@@ -5774,7 +5848,7 @@ async function loadTaskReport(taskId) {
 
 async function openTaskReportDialog() {
   if (!taskReportDialog || !taskReportSelect) return;
-  taskReportDialog.showModal();
+  openModalDialog(taskReportDialog);
   taskReportSelect.replaceChildren();
   taskReportBody.replaceChildren();
   taskReportStatus.textContent = "正在读取开发任务列表…";

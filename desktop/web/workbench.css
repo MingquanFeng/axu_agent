@@ -346,6 +346,9 @@ main.chat-app[data-sidebar-collapsed="true"] .conversation-column { padding-left
 .sidebar-bottom[data-state="error"] .connection-dot { background: #ca5c51; box-shadow: 0 0 0 3px #ca5c5119; }
 .connection-url { display: block; margin: 5px 0 0 16px; overflow: hidden; color: #82938a; font: 11px var(--mono); text-overflow: ellipsis; white-space: nowrap; }
 .sidebar-retry { flex: 0 0 auto; border: 1px solid #dce4f4; border-radius: 6px; padding: 3px 6px; color: #51688f; background: #fff; font-size: 11px; font-weight: 650; }
+.axu-modal-backdrop { position: fixed; inset: 0; z-index: 900; background: #18243c66; backdrop-filter: blur(3px); }
+.axu-modal-backdrop[hidden] { display: none; }
+dialog.axu-modal-open { position: fixed; inset: 0; margin: auto; z-index: 910; max-width: calc(100vw - 28px); max-height: min(88vh, 900px); overflow: auto; }
 .settings-dialog { width: min(480px, calc(100vw - 32px)); border: 1px solid #e1e6f0; border-radius: 18px; padding: 0; color: #26334b; background: #fff; box-shadow: 0 24px 80px #1c2d4b30; }
 .settings-dialog::backdrop { background: #18243c66; backdrop-filter: blur(3px); }
 .settings-panel { padding: 23px; }

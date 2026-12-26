@@ -174,6 +174,21 @@ class ApprovalBroker:
                 if self._interrupted() or pending.approved is not None:
                     self.outcomes[call_id] = "cancelled" if self._interrupted() else "rejected"
                     return False
+                # 同轮并行工具在排队期间，前序调用可能刚授予了会话级放行；
+                # 轮到队首发出审批卡前需二次检查，避免重复弹窗。
+                if (
+                    session_key is not None
+                    and pending.scope_version == 0
+                    and self.get_scope_version() == 0
+                    and self.is_session_allowed is not None
+                    and self.is_session_allowed(session_key)
+                ):
+                    self.outcomes[call_id] = "approved"
+                    logger.info(
+                        "审批审计：run_id=%s call_id=%s tool=%s scope_key=%s outcome=approved(session)",
+                        self.run_id, call_id, redact_sensitive_text(name), redact_sensitive_text(session_key),
+                    )
+                    return True
                 deadline = time.monotonic() + max(0.0, self.timeout)
                 pending.expires_at = deadline
 

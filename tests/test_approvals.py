@@ -211,6 +211,44 @@ def test_session_approval_auto_approves_same_tool_and_records_outcome():
     assert second["approved"] is False
 
 
+def test_parallel_queued_session_approval_auto_approves_second_call():
+    """同轮并行排队的同类工具，在前序获得本会话放行后轮到队首应自动放行且不重复弹窗。"""
+    import time
+
+    session_allowed: set[str] = set()
+    recorded: list[tuple[str, str, str]] = []
+    emitted: queue.Queue = queue.Queue()
+    broker = ApprovalBroker(
+        run_id="run-parallel-session",
+        emit=emitted.put,
+        cancel_event=threading.Event(),
+        on_outcome=lambda run_id, call_id, name, outcome, _ts: recorded.append((call_id, name, outcome)),
+        is_session_allowed=lambda name: name in session_allowed,
+        on_session_grant=session_allowed.add,
+    )
+
+    first, t1 = _start_request(broker, "p-1")
+    req1 = emitted.get(timeout=1)
+    assert req1.call_id == "p-1"
+
+    # 第二个同类调用在第一个尚未应答时即进入队列等待
+    second, t2 = _start_request(broker, "p-2")
+    deadline = time.monotonic() + 1.0
+    while "p-2" not in broker._pending and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert "p-2" in broker._pending
+
+    assert broker.respond("p-1", True, scope="session") is True
+    t1.join(timeout=1)
+    t2.join(timeout=1)
+    assert first["approved"] is True
+    assert second["approved"] is True
+    assert emitted.empty()
+    assert broker.outcomes["p-2"] == "approved"
+    assert ("p-1", "write_file", "approved") in recorded
+    assert ("p-2", "write_file", "approved") in recorded
+
+
 def test_session_approval_blocks_command_and_external_tools():
     """命令与外发工具禁止会话级放行，即使客户端传入 scope='session' 也仅生效一次。"""
     session_allowed: set[str] = set()
@@ -330,13 +368,17 @@ def test_approval_modified_args_validates_fields_and_runs_with_updated_args(tmp_
         ])),
         checkpointer=InMemorySaver(),
     )
-    agent.invoke(
+    result = agent.invoke(
         {"messages": [HumanMessage(content="写文件")]},
         {"configurable": {"thread_id": "t-mod-e2e"}},
         context=ctx,
     )
     assert not (workspace / "orig.md").exists()
     assert (workspace / "approved.md").read_text(encoding="utf-8") == "safe content"
+    tool_msgs = [m for m in result["messages"] if getattr(m, "type", None) == "tool"]
+    assert tool_msgs
+    assert "用户在审批时修改了本次调用参数" in str(tool_msgs[-1].content)
+    assert "safe content" in str(tool_msgs[-1].content)
 
 
 def test_task_plan_authorization_checks_paths_script_digest_and_records_basis(tmp_path: Path, monkeypatch) -> None:

@@ -460,6 +460,7 @@ class EventBridgeMiddleware(AgentMiddleware):
                 self._emit({"type": "tool.error", "name": name, "call_id": call_id, "message": preview_error})
                 return ToolMessage(content=preview_error, name=name, tool_call_id=call_id, status="error")
 
+            modified_by_user: dict[str, Any] | None = None
             if decision != "allow":
                 rejected = self._await_approval(ctx, decision, name, call_id, event_args, session, raw_args=args)
                 if rejected is not None:
@@ -472,7 +473,9 @@ class EventBridgeMiddleware(AgentMiddleware):
                     return rejected
                 modified = getattr(ctx, "approval_modified_args", {}).pop(call_id, None)
                 if isinstance(modified, dict) and modified:
+                    modified_by_user = dict(modified)
                     updated_args = {**args, **modified}
+                    args = updated_args
                     request = request.override(tool_call={**call, "args": updated_args})
                     event_args = redact_value(updated_args)
                 else:
@@ -651,6 +654,20 @@ class EventBridgeMiddleware(AgentMiddleware):
                     else:
                         ctx.pending_verify_after_edit = True
         self._record_plan_receipt(ctx, name, ok=cmd_ok, args=args)
+        if modified_by_user:
+            # 审批改参生效后显式回传给模型，避免模型继续按旧参数描述结果。
+            note = (
+                "\n[注：用户在审批时修改了本次调用参数，实际生效参数为："
+                + json.dumps(redact_value(modified_by_user), ensure_ascii=False, sort_keys=True)
+                + "]"
+            )
+            if isinstance(result, ToolMessage):
+                if isinstance(result.content, str):
+                    result = result.model_copy(update={"content": result.content + note})
+                elif isinstance(result.content, list):
+                    result = result.model_copy(update={"content": [*result.content, {"type": "text", "text": note.strip()}]})
+            elif isinstance(result, str):
+                result = result + note
         self._emit({
             "type": "tool.end",
             "name": name,

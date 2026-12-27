@@ -1,7 +1,9 @@
-"""macOS Keychain 受控凭据存储：仅保存模型 API Key 与 MCP 环境变量引用值，不落盘明文。"""
+"""受控凭据存储：macOS 使用 Keychain，Windows 使用原生 DPAPI 加密存储，不落盘明文。"""
 
 from __future__ import annotations
 
+import base64
+import ctypes
 import json
 import os
 import re
@@ -18,8 +20,76 @@ _MCP_KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")
 
 
 def is_keychain_supported() -> bool:
-    """仅在 macOS 且系统自带 security 工具可用时启用 Keychain。"""
-    return sys.platform == "darwin" and Path(_SECURITY_BIN).is_file()
+    """macOS（Keychain）与 Windows（DPAPI）均支持系统级受控凭据存储。"""
+    if sys.platform == "darwin":
+        return Path(_SECURITY_BIN).is_file()
+    return sys.platform == "win32"
+
+
+def _win32_secrets_file() -> Path:
+    base = APP_HOME if APP_HOME is not None else ROOT / "data"
+    return base / "secrets.win32.json"
+
+
+def _dpapi_protect(raw: bytes) -> bytes:
+    from ctypes import wintypes
+
+    class _DATA_BLOB(ctypes.Structure):
+        _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_ubyte))]
+
+    crypt32 = ctypes.windll.crypt32
+    kernel32 = ctypes.windll.kernel32
+    buf = (ctypes.c_ubyte * len(raw)).from_buffer_copy(raw) if raw else (ctypes.c_ubyte * 1)()
+    blob_in = _DATA_BLOB(len(raw), buf)
+    blob_out = _DATA_BLOB()
+    if not crypt32.CryptProtectData(ctypes.byref(blob_in), "axu-secret", None, None, None, 0, ctypes.byref(blob_out)):
+        raise ValueError("Windows DPAPI 加密凭据失败。")
+    try:
+        return ctypes.string_at(blob_out.pbData, blob_out.cbData)
+    finally:
+        kernel32.LocalFree(blob_out.pbData)
+
+
+def _dpapi_unprotect(cipher: bytes) -> bytes:
+    from ctypes import wintypes
+
+    class _DATA_BLOB(ctypes.Structure):
+        _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_ubyte))]
+
+    crypt32 = ctypes.windll.crypt32
+    kernel32 = ctypes.windll.kernel32
+    buf = (ctypes.c_ubyte * len(cipher)).from_buffer_copy(cipher) if cipher else (ctypes.c_ubyte * 1)()
+    blob_in = _DATA_BLOB(len(cipher), buf)
+    blob_out = _DATA_BLOB()
+    if not crypt32.CryptUnprotectData(ctypes.byref(blob_in), None, None, None, None, 0, ctypes.byref(blob_out)):
+        raise ValueError("Windows DPAPI 解密凭据失败。")
+    try:
+        return ctypes.string_at(blob_out.pbData, blob_out.cbData)
+    finally:
+        kernel32.LocalFree(blob_out.pbData)
+
+
+def _read_win32_store() -> dict[str, str]:
+    path = _win32_secrets_file()
+    if not path.is_file():
+        return {}
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return raw if isinstance(raw, dict) else {}
+
+
+def _write_win32_store(store: dict[str, str]) -> None:
+    path = _win32_secrets_file()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    try:
+        tmp.write_text(json.dumps(store, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        os.replace(tmp, path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 def _keys_index_file() -> Path:
@@ -47,10 +117,19 @@ def _escape_security_arg(value: str) -> str:
 
 
 def get_secret(account: str) -> str | None:
-    """从 macOS Keychain 读取指定账号的密钥；未找到或不可用时返回 None。"""
+    """从系统安全凭据存储（macOS Keychain / Windows DPAPI）读取指定账号密钥。"""
     if not is_keychain_supported():
         return None
     cleaned = _validate_account(account)
+    if sys.platform == "win32":
+        encoded = _read_win32_store().get(cleaned)
+        if not isinstance(encoded, str) or not encoded:
+            return None
+        try:
+            val = _dpapi_unprotect(base64.b64decode(encoded)).decode("utf-8")
+        except Exception:
+            return None
+        return val if val else None
     try:
         proc = subprocess.run(
             [_SECURITY_BIN, "find-generic-password", "-a", cleaned, "-s", KEYCHAIN_SERVICE, "-w"],
@@ -68,12 +147,17 @@ def get_secret(account: str) -> str | None:
 
 
 def set_secret(account: str, value: str) -> None:
-    """通过 security -i 标准输入写入 macOS Keychain，避免密钥出现在进程命令行参数中。"""
+    """写入系统安全凭据存储（macOS Keychain / Windows DPAPI），不落盘明文。"""
     if not is_keychain_supported():
-        raise ValueError("当前系统不支持 macOS Keychain。")
+        raise ValueError("当前系统不支持安全凭据存储。")
     cleaned = _validate_account(account)
     if not value or "\n" in value or "\r" in value or "\x00" in value:
         raise ValueError("密钥不能为空，且不能包含换行或空字符。")
+    if sys.platform == "win32":
+        store = _read_win32_store()
+        store[cleaned] = base64.b64encode(_dpapi_protect(value.encode("utf-8"))).decode("ascii")
+        _write_win32_store(store)
+        return
     cmd = (
         f"add-generic-password -U -a {_escape_security_arg(cleaned)} "
         f"-s {_escape_security_arg(KEYCHAIN_SERVICE)} -w {_escape_security_arg(value)}\n"
@@ -91,10 +175,17 @@ def set_secret(account: str, value: str) -> None:
 
 
 def delete_secret(account: str) -> bool:
-    """从 macOS Keychain 删除指定账号密钥。"""
+    """从系统安全凭据存储删除指定账号密钥。"""
     if not is_keychain_supported():
         return False
     cleaned = _validate_account(account)
+    if sys.platform == "win32":
+        store = _read_win32_store()
+        if cleaned not in store:
+            return False
+        store.pop(cleaned, None)
+        _write_win32_store(store)
+        return True
     proc = subprocess.run(
         [_SECURITY_BIN, "delete-generic-password", "-a", cleaned, "-s", KEYCHAIN_SERVICE],
         capture_output=True,

@@ -6337,6 +6337,16 @@ input.addEventListener("keydown", (event) => {
   }
 });
 
+document.querySelectorAll("[data-tauri-drag-region]").forEach((region) => {
+  region.addEventListener("mousedown", (event) => {
+    if (event.button !== 0 || event.detail !== 1) return;
+    if (event.target.closest("button, a, input, select, textarea, [role='button']")) return;
+    if (window.parent !== window) {
+      window.parent.postMessage({ type: "automation-agent.start-dragging" }, window.location.origin);
+    }
+  });
+});
+
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && document.querySelector("main.chat-app").dataset.railOpen === "true") {
     document.querySelector("main.chat-app").dataset.railOpen = "false";

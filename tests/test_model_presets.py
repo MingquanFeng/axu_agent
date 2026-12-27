@@ -267,3 +267,22 @@ def test_provider_shared_config_and_latest_fetch_order(isolated_model_env, monke
         "mimo-v2.6-pro-ultraspeed",
     ]
     assert mimo_fetch.json()["models"][:3] == mimo_fetch.json()["latest_models"]
+
+
+def test_win32_dpapi_secret_store_roundtrip(tmp_path, monkeypatch):
+    monkeypatch.setattr(secrets_mod.sys, "platform", "win32")
+    monkeypatch.setattr(secrets_mod, "APP_HOME", tmp_path)
+    monkeypatch.setattr(secrets_mod, "_dpapi_protect", lambda raw: b"dpapi:" + raw)
+    monkeypatch.setattr(
+        secrets_mod,
+        "_dpapi_unprotect",
+        lambda cipher: cipher.removeprefix(b"dpapi:"),
+    )
+
+    assert secrets_mod.is_keychain_supported() is True
+    secrets_mod.set_secret("model_provider:mimo", "sk-win-test")
+    assert secrets_mod.get_secret("model_provider:mimo") == "sk-win-test"
+    stored_text = (tmp_path / "secrets.win32.json").read_text(encoding="utf-8")
+    assert "sk-win-test" not in stored_text
+    assert secrets_mod.delete_secret("model_provider:mimo") is True
+    assert secrets_mod.get_secret("model_provider:mimo") is None

@@ -1345,6 +1345,12 @@
     function onWorkbenchMessage(event) {
       if (event.source !== frame.contentWindow || event.origin !== window.location.origin) return;
       const message = event.data;
+      if (message?.type === "automation-agent.start-dragging") {
+        if (nativeInvoke) {
+          void window.__TAURI__?.window?.getCurrentWindow?.()?.startDragging?.();
+        }
+        return;
+      }
       if (message?.type === "automation-agent.shell-rpc") {
         void handleShellRpc(message);
         return;

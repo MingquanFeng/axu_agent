@@ -281,7 +281,7 @@ def save_model_provider(provider: str, payload: ProviderConfigPayload) -> dict[s
     api_key = payload.api_key.strip()
     if api_key:
         if not is_keychain_supported():
-            raise HTTPException(status_code=400, detail="当前系统不支持 macOS Keychain 保存 API Key")
+            raise HTTPException(status_code=400, detail="当前系统不支持安全凭据存储，无法保存 API Key")
         try:
             set_secret(_provider_secret_account(prov), api_key)
         except ValueError as exc:
@@ -392,7 +392,7 @@ def upsert_model_preset(payload: ModelPresetPayload) -> dict[str, Any]:
     api_key = payload.api_key.strip()
     if api_key:
         if not is_keychain_supported():
-            raise HTTPException(status_code=400, detail="当前系统不支持 macOS Keychain 保存独立 API Key")
+            raise HTTPException(status_code=400, detail="当前系统不支持安全凭据存储，无法保存独立 API Key")
         try:
             set_secret(_secret_account(preset_id), api_key)
         except ValueError as exc:

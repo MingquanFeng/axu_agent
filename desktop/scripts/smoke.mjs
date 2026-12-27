@@ -132,23 +132,60 @@ def handle_route(route):
             }
         elif p == "/data/usage":
             body = {"data_dir": "/tmp/axu-smoke", "files": ["runtime.sqlite3"], "total_bytes": 1048576}
+        elif p.startswith("/model/providers/"):
+            prov = p.rsplit("/", 1)[-1]
+            payload = json.loads(route.request.post_data or "{}")
+            body = {
+                "provider": prov,
+                "base_url": payload.get("base_url") or "",
+                "has_api_key": bool(payload.get("api_key")),
+                "models": payload.get("models") or [],
+                "items": [],
+            }
         elif p == "/model/providers":
             body = {
                 "active": {"provider": "deepseek", "model": "deepseek-chat", "base_url": ""},
                 "providers": [
                     {
                         "provider": "deepseek",
-                        "name": "DeepSeek",
+                        "name": "DeepSeek（深度求索）",
+                        "region": "domestic",
                         "configured": True,
                         "has_api_key": True,
                         "base_url": "",
-                        "default_base_url": "https://api.deepseek.com",
+                        "default_base_url": "https://api.deepseek.com/v1",
                         "models": ["deepseek-chat", "deepseek-reasoner"],
-                    }
+                    },
+                    {
+                        "provider": "qwen",
+                        "name": "通义千问（阿里云百炼）",
+                        "region": "domestic",
+                        "configured": False,
+                        "has_api_key": False,
+                        "base_url": "",
+                        "default_base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+                        "models": [],
+                    },
+                    {
+                        "provider": "anthropic",
+                        "name": "Anthropic（Claude）",
+                        "region": "international",
+                        "configured": False,
+                        "has_api_key": False,
+                        "base_url": "",
+                        "default_base_url": "https://api.anthropic.com/v1",
+                        "models": [],
+                    },
                 ],
             }
         elif p == "/model/presets":
-            body = {"active": {"id": "", "provider": "deepseek", "model": "deepseek-chat", "base_url": ""}, "items": []}
+            body = {
+                "active": {"id": "deepseek_1", "provider": "deepseek", "provider_name": "DeepSeek（深度求索）", "model": "deepseek-chat", "base_url": ""},
+                "items": [
+                    {"id": "deepseek_1", "label": "deepseek-chat", "provider": "deepseek", "provider_name": "DeepSeek（深度求索）", "model": "deepseek-chat", "base_url": ""},
+                    {"id": "mimo_1", "label": "mimo-v2.6-flash", "provider": "mimo", "provider_name": "小米 MiMo", "model": "mimo-v2.6-flash", "base_url": ""},
+                ],
+            }
         else:
             if p == "/threads":
                 qs = urllib.parse.parse_qs(url.query)
@@ -184,6 +221,14 @@ try:
         page.route("**/*", handle_route)
         page.goto(f"{base_url}/workbench.html?service={urllib.parse.quote(base_url)}&token=smoke", wait_until="domcontentloaded")
         page.wait_for_selector("#messageInput", timeout=5000)
+
+        # 验证首次安装引导弹窗自动弹出、两屏切换正常、关闭后记录不再重复弹出
+        page.wait_for_selector("#onboardingDialog.axu-modal-open[open]", timeout=3000)
+        assert page.locator("#onboardingStep0").is_visible(), "onboarding step 0 should be visible"
+        page.locator("#onboardingNextButton").click()
+        assert page.locator("#onboardingStep1").is_visible(), "onboarding step 1 should be visible"
+        page.locator("#onboardingNextButton").click()
+        assert not page.locator("#onboardingDialog.axu-modal-open[open]").is_visible(), "onboarding should close"
 
         # 验证项目区标题
         assert page.locator("#sidebarThreadTitle").inner_text().strip() == "项目"
@@ -274,16 +319,69 @@ try:
             assert page.locator("#settingsDialog.axu-modal-open[open]").is_visible(), f"settingsDialog should stay open on {pane_name}"
         page.locator("#openModelSettingsButton").click()
         page.wait_for_function('() => (document.querySelector("#providerList")?.innerText || "").includes("DeepSeek")', timeout=3000)
+        # 配置模型页面仅显示已配置厂商，且默认处于折叠状态
+        assert page.locator("#providerList .provider-card").count() == 1, "only configured providers should render"
+        assert page.locator('#providerList .provider-card[data-expanded="true"]').count() == 0, "configured providers should default to collapsed"
+        assert page.locator("#configuredProvidersView").is_visible(), "configuredProvidersView should be visible"
+        assert not page.locator("#providerPickerView").is_visible(), "providerPickerView should be hidden initially"
+        # 点击「＋ 添加厂商」跳转到独立选择厂商页面，原列表必须隐藏，搜索框高度正常
+        page.locator("#openProviderPickerButton").click()
+        assert not page.locator("#configuredProvidersView").is_visible(), "configuredProvidersView must hide in picker view"
+        assert page.locator("#providerPickerView").is_visible(), "providerPickerView should be visible"
+        search_box = page.locator("#providerSearchInput").bounding_box()
+        assert search_box and search_box["height"] <= 44, f"search box too tall: {search_box}"
+        page.fill("#providerSearchInput", "通义")
+        assert page.locator("#providerPickerList .provider-picker-item").count() == 1
+        # 点击厂商跳转到独立配置页面，未保存前不加入已配置列表
+        page.locator("#providerPickerList .provider-picker-item").first.click()
+        assert not page.locator("#providerPickerView").is_visible(), "picker view should hide in editor view"
+        assert not page.locator("#configuredProvidersView").is_visible(), "configured view must stay hidden until saved"
+        assert page.locator("#providerEditorView").is_visible(), "editor view should be visible"
+        # 在独立配置页填写模型并点击保存配置后，才跳回已配置列表，且仍保持折叠
+        page.locator("#providerEditorContainer .provider-slot-input").first.fill("qwen-max")
+        page.locator("#providerEditorContainer button:has-text('保存配置')").click()
+        page.wait_for_selector("#configuredProvidersView:not([hidden])", timeout=3000)
+        assert not page.locator("#providerEditorView").is_visible(), "editor view should hide after save"
+        assert page.locator("#providerList .provider-card").count() == 2
+        assert page.locator('#providerList .provider-card[data-expanded="true"]').count() == 0, "saved provider should stay collapsed"
         page.locator("#openDataSettingsButton").click()
         page.wait_for_function('() => (document.querySelector("#dataUsageSummary")?.innerText || "").includes("1.00 MB")', timeout=3000)
         page.locator("#openGeneralSettingsButton").click()
         page.locator('button[data-trigger-click="openServiceSettingsButton"]').click()
         page.wait_for_selector('[data-settings-pane="service"]:not([hidden])', timeout=2000)
         page.locator("#openGeneralSettingsButton").click()
+        page.locator("#openOnboardingButton").click()
+        page.wait_for_selector("#onboardingDialog.axu-modal-open[open]", timeout=2000)
+        page.locator("#onboardingSkipButton").click()
+        page.locator("#sidebarSettingsButton").click()
+        page.wait_for_selector("#settingsDialog.axu-modal-open[open]", timeout=2000)
+        page.locator("#openGeneralSettingsButton").click()
         page.select_option("#themeSelect", "dark")
         assert page.evaluate("document.documentElement.dataset.theme") == "dark"
         page.select_option("#themeSelect", "light")
         page.locator("#closeSettingsDialog").click()
+        # 验证输入栏左下角模型切换菜单按厂商分组展示
+        page.locator("#modelSwitchButton").click()
+        page.wait_for_selector("#modelSwitchMenu:not(.hidden)", timeout=2000)
+        assert page.locator("#modelSwitchMenu .model-switch-group-label").count() == 2, "model switch menu should group by provider"
+        assert "小米 MiMo" in page.locator("#modelSwitchMenu").inner_text()
+        page.locator("#modelSwitchButton").click()
+
+        # 验证「完全允许」会弹出风险提示弹窗，取消保持原模式，确认后持久化并在刷新后保持
+        page.select_option("#executionModeSelect", "allow_all")
+        page.wait_for_selector("#allowAllConfirmDialog.axu-modal-open[open]", timeout=2000)
+        page.locator("#cancelAllowAllButton").click()
+        assert page.locator("#executionModeSelect").input_value() == "standard", "canceling allow_all should keep previous mode"
+        page.select_option("#executionModeSelect", "allow_all")
+        page.wait_for_selector("#allowAllConfirmDialog.axu-modal-open[open]", timeout=2000)
+        page.locator("#confirmAllowAllButton").click()
+        assert page.locator("#executionModeSelect").input_value() == "allow_all", "confirming allow_all should apply mode"
+        page.reload(wait_until="domcontentloaded")
+        page.wait_for_selector("#executionModeSelect", timeout=5000)
+        page.wait_for_timeout(150)
+        assert not page.locator("#onboardingDialog.axu-modal-open[open]").is_visible(), "onboarding must not reopen after seen"
+        assert page.locator("#executionModeSelect").input_value() == "allow_all", "executionModeSelect should persist across reload"
+        page.select_option("#executionModeSelect", "standard")
         browser.close()
 finally:
     httpd.shutdown()

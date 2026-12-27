@@ -144,6 +144,36 @@ DATA_DIR.mkdir(parents=True, exist_ok=True)
 # 4. 模型配置
 # ============================================================
 
+# 国内外热门模型厂商注册表：(provider_id, 展示名, 默认 OpenAI 兼容 Base URL, 分组)
+MODEL_PROVIDER_SPECS: tuple[tuple[str, str, str, str], ...] = (
+    ("deepseek", "DeepSeek（深度求索）", "https://api.deepseek.com/v1", "domestic"),
+    ("qwen", "通义千问（阿里云百炼）", "https://dashscope.aliyuncs.com/compatible-mode/v1", "domestic"),
+    ("zhipu", "智谱 AI（GLM）", "https://open.bigmodel.cn/api/paas/v4", "domestic"),
+    ("moonshot", "月之暗面（Kimi / Moonshot）", "https://api.moonshot.cn/v1", "domestic"),
+    ("doubao", "字节豆包（火山方舟）", "https://ark.cn-beijing.volces.com/api/v3", "domestic"),
+    ("minimax", "MiniMax", "https://api.minimaxi.com/v1", "domestic"),
+    ("stepfun", "阶跃星辰（StepFun）", "https://api.stepfun.com/v1", "domestic"),
+    ("mimo", "小米 MiMo", "https://api.xiaomimimo.com/v1", "domestic"),
+    ("siliconflow", "硅基流动（SiliconFlow）", "https://api.siliconflow.cn/v1", "domestic"),
+    ("baichuan", "百川智能（Baichuan）", "https://api.baichuan-inc.com/v1", "domestic"),
+    ("hunyuan", "腾讯混元（Hunyuan）", "https://api.hunyuan.cloud.tencent.com/v1", "domestic"),
+    ("ernie", "百度千帆（文心一言）", "https://qianfan.baidubce.com/v2", "domestic"),
+    ("openai", "OpenAI", "https://api.openai.com/v1", "international"),
+    ("anthropic", "Anthropic（Claude）", "https://api.anthropic.com/v1", "international"),
+    ("gemini", "Google Gemini", "https://generativelanguage.googleapis.com/v1beta/openai", "international"),
+    ("xai", "xAI（Grok）", "https://api.x.ai/v1", "international"),
+    ("groq", "Groq", "https://api.groq.com/openai/v1", "international"),
+    ("openrouter", "OpenRouter", "https://openrouter.ai/api/v1", "international"),
+    ("mistral", "Mistral AI", "https://api.mistral.ai/v1", "international"),
+    ("ollama", "Ollama（本地模型）", "http://127.0.0.1:11434/v1", "local"),
+    ("custom", "自定义 OpenAI 兼容接口", "", "local"),
+)
+OPENAI_COMPAT_DEFAULT_BASE_URLS: dict[str, str] = {
+    pid: url for pid, _, url, _ in MODEL_PROVIDER_SPECS if pid != "deepseek" and url
+}
+VALID_MODEL_PROVIDERS: frozenset[str] = frozenset(pid for pid, _, _, _ in MODEL_PROVIDER_SPECS)
+
+
 @dataclass(frozen=True)
 class ModelConfig:
     """
@@ -248,13 +278,10 @@ class ModelConfig:
         # 在方法内部导入，只有调用 build() 时才加载。
         from langchain.chat_models import init_chat_model
 
-        # 阶跃星辰（StepFun）与小米 MiMo 均走 OpenAI 兼容接口，未显式指定地址时使用官方默认端点。
-        openai_compat_endpoints = {
-            "stepfun": "https://api.stepfun.com/v1",
-            "mimo": "https://api.xiaomimimo.com/v1",
-        }
-        effective_provider = "openai" if self.provider in openai_compat_endpoints else self.provider
-        effective_base_url = self.base_url or openai_compat_endpoints.get(self.provider, "")
+        # 除 deepseek 原生驱动外，国内外热门厂商及自定义端点均统一走 OpenAI 兼容接口。
+        is_native_deepseek = self.provider == "deepseek"
+        effective_provider = "deepseek" if is_native_deepseek else "openai"
+        effective_base_url = self.base_url or OPENAI_COMPAT_DEFAULT_BASE_URLS.get(self.provider, "")
 
         # 创建模型初始化参数字典。
         # self 表示当前 ModelConfig 实例。
@@ -264,27 +291,21 @@ class ModelConfig:
             "temperature": self.temperature,
         }
 
-        # Ollama 通过 httpx 客户端参数配置超时；其余常用供应商使用 http_client + timeout。
         from agent.http_abort import CancellableHTTPTransport, build_cancellable_http_client
 
-        if self.provider == "ollama":
-            kwargs["client_kwargs"] = {
-                "timeout": self.request_timeout,
-                "transport": CancellableHTTPTransport(),
-            }
-        else:
-            kwargs["timeout"] = self.request_timeout
-            kwargs["max_retries"] = 0
-            if effective_provider in {"openai", "deepseek", "anthropic"}:
-                kwargs["http_client"] = build_cancellable_http_client(
-                    timeout=self.request_timeout,
-                )
+        kwargs["timeout"] = self.request_timeout
+        kwargs["max_retries"] = 0
+        kwargs["http_client"] = build_cancellable_http_client(
+            timeout=self.request_timeout,
+        )
 
-        # 仅在配置了 API Key 时传入。
+        # 仅在配置了 API Key 时传入；本地 Ollama 走 OpenAI 兼容端点时允许占位 Key。
         if self.api_key:
             kwargs["api_key"] = self.api_key
+        elif self.provider == "ollama":
+            kwargs["api_key"] = "ollama"
 
-        # 仅在配置了自定义地址（或阶跃星辰默认端点）时传入。
+        # 仅在配置了自定义地址（或官方默认兼容端点）时传入。
         if effective_base_url:
             # 当前 langchain-deepseek 客户端实际读取 api_base；base_url 会被忽略。
             address_key = "api_base" if effective_provider == "deepseek" else "base_url"
@@ -307,7 +328,7 @@ class ModelConfig:
 
     def probe(self) -> dict[str, str]:
         """测试当前配置的连接和工具调用；只返回分类结果，不返回供应商异常或密钥。"""
-        if self.provider in {"openai", "deepseek", "stepfun", "mimo"} and not self.api_key:
+        if self.provider != "ollama" and self.provider in VALID_MODEL_PROVIDERS and not self.api_key:
             return {"connection": "failed", "tools": "unknown", "message": "请先保存 API Key 并重启应用。"}
 
         try:

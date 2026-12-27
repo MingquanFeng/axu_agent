@@ -12,6 +12,45 @@ const connectionHost = $("#connectionHost");
 const retryConnectionButton = $("#retryConnectionButton");
 const sendButton = $("#sendButton");
 const executionModeSelect = $("#executionModeSelect");
+const allowAllConfirmDialog = $("#allowAllConfirmDialog");
+const closeAllowAllConfirmDialogButton = $("#closeAllowAllConfirmDialog");
+const cancelAllowAllButton = $("#cancelAllowAllButton");
+const confirmAllowAllButton = $("#confirmAllowAllButton");
+const EXECUTION_MODE_STORAGE_KEY = "axu-execution-mode";
+const VALID_EXECUTION_MODES = new Set(["standard", "readonly", "strict", "allow_all"]);
+let committedExecutionMode = "standard";
+let allowAllConfirmed = false;
+
+function persistExecutionMode(mode) {
+  if (!VALID_EXECUTION_MODES.has(mode)) return;
+  committedExecutionMode = mode;
+  if (executionModeSelect) executionModeSelect.value = mode;
+  try {
+    localStorage.setItem(EXECUTION_MODE_STORAGE_KEY, mode);
+  } catch { /* 忽略本地存储写入异常 */ }
+}
+
+if (executionModeSelect) {
+  try {
+    const savedMode = localStorage.getItem(EXECUTION_MODE_STORAGE_KEY);
+    if (savedMode && VALID_EXECUTION_MODES.has(savedMode)) {
+      committedExecutionMode = savedMode;
+      executionModeSelect.value = savedMode;
+    }
+  } catch { /* 忽略本地存储读取异常 */ }
+  executionModeSelect.addEventListener("change", () => {
+    const nextMode = executionModeSelect.value;
+    if (nextMode === "allow_all" && committedExecutionMode !== "allow_all") {
+      allowAllConfirmed = false;
+      executionModeSelect.value = committedExecutionMode;
+      if (allowAllConfirmDialog) {
+        openModalDialog(allowAllConfirmDialog);
+        return;
+      }
+    }
+    persistExecutionMode(nextMode);
+  });
+}
 const workingDirectoryButton = $("#workingDirectoryButton");
 const workingDirectoryName = $("#workingDirectoryName");
 const workingDirectoryAnnouncement = $("#workingDirectoryAnnouncement");
@@ -147,10 +186,16 @@ const modelSettingsTitle = $("#modelSettingsTitle");
 const modelSettingsSubtitle = $("#modelSettingsSubtitle");
 const configuredProvidersView = $("#configuredProvidersView");
 const providerPickerView = $("#providerPickerView");
+const providerEditorView = $("#providerEditorView");
 const providerListEl = $("#providerList");
 const providerPickerListEl = $("#providerPickerList");
+const providerEditorContainer = $("#providerEditorContainer");
+const providerEditorHint = $("#providerEditorHint");
+const providerSearchInput = $("#providerSearchInput");
 const openProviderPickerButton = $("#openProviderPickerButton");
 const backToConfiguredButton = $("#backToConfiguredButton");
+const backToPickerButton = $("#backToPickerButton");
+const modelSettingsFootnote = $("#modelSettingsFootnote");
 const fastModelForm = $("#fastModelForm");
 const fastModelDetails = $("#fastModelDetails");
 const fastModelProvider = $("#fastModelProvider");
@@ -186,6 +231,18 @@ const closeTaskReportDialogButton = $("#closeTaskReportDialog");
 const sidebarConnection = $("#sidebarConnection");
 const sidebarConnectionText = $("#sidebarConnectionText");
 const sidebarConnectionUrl = $("#sidebarConnectionUrl");
+const openOnboardingButton = $("#openOnboardingButton");
+const onboardingDialog = $("#onboardingDialog");
+const closeOnboardingDialogButton = $("#closeOnboardingDialog");
+const onboardingStep0 = $("#onboardingStep0");
+const onboardingStep1 = $("#onboardingStep1");
+const onboardingModelSummary = $("#onboardingModelSummary");
+const onboardingDirSummary = $("#onboardingDirSummary");
+const onboardingConfigModelButton = $("#onboardingConfigModelButton");
+const onboardingChooseDirButton = $("#onboardingChooseDirButton");
+const onboardingSkipButton = $("#onboardingSkipButton");
+const onboardingPrevButton = $("#onboardingPrevButton");
+const onboardingNextButton = $("#onboardingNextButton");
 const sidebarRetryButton = $("#sidebarRetryButton");
 const sidebarProjectName = $("#sidebarProjectName");
 const sidebarProject = $("#sidebarProject");
@@ -667,6 +724,7 @@ function setWorkingDirectory(path, directories) {
   sidebarProjectName.textContent = directoryName;
   sidebarProjectName.title = currentWorkingDirectory || "当前工作目录";
   renderSavedDirectoryLists();
+  if (typeof syncOnboardingStatus === "function") syncOnboardingStatus();
   void checkSavedDirectories(savedDirectories);
   historyScope.hidden = !currentWorkingDirectory;
   if (changed) void loadSidebarThreads();
@@ -3976,6 +4034,7 @@ function connect() {
       void loadSidebarThreads();
       void loadArtifacts();
       void loadModelPresets();
+      void maybeShowFirstRunOnboarding();
       void recoverInterruptedRepairs();
       void restoreActiveBackgroundRuns(currentSocket);
       startSidebarBackgroundSync();
@@ -4272,9 +4331,9 @@ function openSettingsAtTab(tabName) {
 }
 
 let modelPaneProviders = [];
-let modelPaneAddedProviders = new Set();
 let modelPaneActiveInfo = { provider: "", model: "", base_url: "" };
 let modelPaneExpandedProvider = "";
+let modelPaneEditingProvider = "";
 const modelPaneDrafts = {};
 const modelPaneFetchedModels = {};
 let modelPaneProbeController = null;
@@ -4294,15 +4353,30 @@ function setServicePaneStatus(state, text) {
 
 function showModelPaneView(view) {
   const picking = view === "picker";
-  if (configuredProvidersView) configuredProvidersView.hidden = picking;
+  const editing = view === "editor";
+  if (configuredProvidersView) configuredProvidersView.hidden = picking || editing;
   if (providerPickerView) providerPickerView.hidden = !picking;
+  if (providerEditorView) providerEditorView.hidden = !editing;
+  if (modelSettingsFootnote) modelSettingsFootnote.hidden = picking;
+  if (editing) {
+    const entry = modelPaneProviders.find((e) => e.provider === modelPaneEditingProvider);
+    if (modelSettingsTitle) modelSettingsTitle.textContent = entry ? `配置 ${entry.name}` : "配置模型厂商";
+    if (modelSettingsSubtitle) {
+      modelSettingsSubtitle.textContent = "填写 Base URL 与 API Key，拉取或填写模型并保存配置后加入已配置列表。";
+    }
+    renderModelPaneEditor();
+    return;
+  }
   if (modelSettingsTitle) modelSettingsTitle.textContent = picking ? "选择模型厂商" : "配置模型";
   if (modelSettingsSubtitle) {
     modelSettingsSubtitle.textContent = picking
-      ? "选择一个厂商加入配置页，然后填写共用 Key 并拉取最新模型。"
+      ? "选择一个厂商进入配置页面，保存配置后加入已配置列表。"
       : "仅显示已配置的厂商；同厂商共用 Base URL 与 API Key。";
   }
-  if (picking) renderModelPanePicker();
+  if (picking) {
+    if (providerSearchInput) providerSearchInput.value = "";
+    renderModelPanePicker();
+  }
 }
 
 function getModelPaneDraft(entry) {
@@ -4370,40 +4444,291 @@ async function activateModelPaneSlot(entry, modelId) {
   }
 }
 
+function syncFastModelProviderOptions(providers) {
+  if (!fastModelProvider || !Array.isArray(providers) || !providers.length) return;
+  const currentVal = fastModelProvider.value;
+  fastModelProvider.innerHTML = '<option value="">继承主模型供应商</option>';
+  for (const entry of providers) {
+    const opt = document.createElement("option");
+    opt.value = entry.provider;
+    opt.textContent = entry.name;
+    fastModelProvider.append(opt);
+  }
+  fastModelProvider.value = currentVal;
+}
+
 function renderModelPanePicker() {
   if (!providerPickerListEl) return;
   providerPickerListEl.innerHTML = "";
-  for (const entry of modelPaneProviders) {
-    const isConfigured = Boolean(entry.configured || modelPaneAddedProviders.has(entry.provider));
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "provider-row-head provider-picker-item";
-    const left = document.createElement("div");
-    left.className = "provider-row-left";
-    const nameSpan = document.createElement("span");
-    nameSpan.className = "provider-name";
-    nameSpan.textContent = entry.name;
-    left.append(nameSpan);
-    const right = document.createElement("div");
-    right.className = "provider-row-right";
-    right.textContent = isConfigured ? "已添加 · 点击编辑 ▸" : "添加 ▸";
-    btn.append(left, right);
-    btn.addEventListener("click", () => {
-      modelPaneAddedProviders.add(entry.provider);
-      modelPaneExpandedProvider = entry.provider;
+  const query = String(providerSearchInput?.value || "").trim().toLowerCase();
+  const filtered = modelPaneProviders.filter((entry) => {
+    if (!query) return true;
+    return (
+      String(entry.name || "").toLowerCase().includes(query)
+      || String(entry.provider || "").toLowerCase().includes(query)
+      || String(entry.default_base_url || "").toLowerCase().includes(query)
+    );
+  });
+  if (!filtered.length) {
+    const empty = document.createElement("div");
+    empty.className = "provider-empty";
+    empty.textContent = "未找到匹配的模型厂商。";
+    providerPickerListEl.append(empty);
+    return;
+  }
+  const regionGroups = [
+    { key: "domestic", label: "国内热门厂商" },
+    { key: "international", label: "国际热门厂商" },
+    { key: "local", label: "本地与自定义" },
+  ];
+  const hasRegion = filtered.some((e) => e.region);
+  const groups = hasRegion
+    ? regionGroups
+        .map((g) => ({ label: g.label, items: filtered.filter((e) => (e.region || "local") === g.key) }))
+        .filter((g) => g.items.length > 0)
+    : [{ label: "", items: filtered }];
+
+  for (const group of groups) {
+    if (group.label) {
+      const heading = document.createElement("div");
+      heading.className = "provider-group-label";
+      heading.textContent = group.label;
+      providerPickerListEl.append(heading);
+    }
+    for (const entry of group.items) {
+      const isConfigured = Boolean(entry.configured);
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "provider-row-head provider-picker-item";
+      const left = document.createElement("div");
+      left.className = "provider-row-left";
+      const nameSpan = document.createElement("span");
+      nameSpan.className = "provider-name";
+      nameSpan.textContent = entry.name;
+      left.append(nameSpan);
+      if (entry.default_base_url) {
+        const sub = document.createElement("span");
+        sub.className = "provider-picker-sub";
+        sub.textContent = entry.default_base_url.replace(/^https?:\/\//, "");
+        left.append(sub);
+      }
+      const right = document.createElement("div");
+      right.className = "provider-row-right";
+      right.textContent = isConfigured ? "已配置 · 点击编辑 ▸" : "去配置 ▸";
+      btn.append(left, right);
+      btn.addEventListener("click", () => {
+        modelPaneEditingProvider = entry.provider;
+        setModelPaneStatus("", "");
+        showModelPaneView("editor");
+      });
+      providerPickerListEl.append(btn);
+    }
+  }
+}
+
+function buildProviderBody(entry, { rerender, onSaved } = {}) {
+  const draft = getModelPaneDraft(entry);
+  const body = document.createElement("div");
+  body.className = "provider-body";
+
+  const urlWrap = document.createElement("div");
+  urlWrap.className = "provider-field-row";
+  const urlLabel = document.createElement("label");
+  urlLabel.textContent = "共用 Base URL（留空使用官方默认）";
+  const urlInput = document.createElement("input");
+  urlInput.type = "url";
+  urlInput.value = draft.base_url;
+  urlInput.placeholder = entry.default_base_url || "https://api.example.com/v1";
+  urlInput.addEventListener("input", () => { draft.base_url = urlInput.value; });
+  urlWrap.append(urlLabel, urlInput);
+
+  const keyWrap = document.createElement("div");
+  keyWrap.className = "provider-field-row";
+  const keyLabel = document.createElement("label");
+  keyLabel.textContent = "共用 API Key";
+  const keyRow = document.createElement("div");
+  keyRow.className = "provider-key-row";
+  const keyInput = document.createElement("input");
+  keyInput.type = "password";
+  keyInput.autocomplete = "off";
+  keyInput.value = draft.api_key;
+  keyInput.placeholder = entry.has_api_key ? "已保存；留空保留" : "输入 API Key";
+  keyInput.addEventListener("input", () => { draft.api_key = keyInput.value; });
+  const fetchBtn = document.createElement("button");
+  fetchBtn.type = "button";
+  fetchBtn.className = "model-fetch-btn";
+  fetchBtn.textContent = "拉取模型";
+  fetchBtn.addEventListener("click", async () => {
+    fetchBtn.disabled = true;
+    fetchBtn.textContent = "拉取中…";
+    setModelPaneStatus("", `正在从 ${entry.name} 拉取最新模型…`);
+    try {
+      const resp = await serviceFetch("/model/fetch", {
+        method: "POST",
+        body: {
+          provider: entry.provider,
+          base_url: draft.base_url.trim(),
+          api_key: draft.api_key.trim(),
+        },
+      });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.detail || "拉取模型失败");
+      const models = Array.isArray(data.models) ? data.models : [];
+      const latest3 = Array.isArray(data.latest_models) && data.latest_models.length
+        ? data.latest_models.slice(0, 3)
+        : models.slice(0, 3);
+      modelPaneFetchedModels[entry.provider] = models;
+      if (latest3.length > 0) {
+        draft.models = [...latest3];
+        while (draft.models.length < 3) draft.models.push("");
+        await saveModelPaneProvider(entry);
+      }
+      if (rerender) rerender();
+      setModelPaneStatus(
+        "saved",
+        latest3.length
+          ? `已拉取 ${models.length} 个模型，3 个卡槽已自动填充最新对话模型。`
+          : "厂商未返回任何可用模型。",
+      );
+    } catch (err) {
+      setModelPaneStatus("error", err.message || "拉取模型失败。");
+    } finally {
+      fetchBtn.disabled = false;
+      fetchBtn.textContent = "拉取模型";
+    }
+  });
+  keyRow.append(keyInput, fetchBtn);
+  keyWrap.append(keyLabel, keyRow);
+
+  const slotsHead = document.createElement("div");
+  slotsHead.className = "provider-slots-head";
+  const slotsTitle = document.createElement("span");
+  slotsTitle.textContent = "最新 3 个对话模型卡槽（拉取后自动刷新）";
+  const addSlotBtn = document.createElement("button");
+  addSlotBtn.type = "button";
+  addSlotBtn.className = "model-slot-add";
+  addSlotBtn.textContent = "＋ 新增卡槽";
+  addSlotBtn.addEventListener("click", () => {
+    draft.models.push("");
+    if (rerender) rerender();
+  });
+  slotsHead.append(slotsTitle, addSlotBtn);
+
+  const slotsList = document.createElement("div");
+  slotsList.className = "provider-slots-list";
+  draft.models.forEach((mVal, idx) => {
+    const row = document.createElement("div");
+    row.className = "provider-slot-item";
+    const idxLabel = document.createElement("span");
+    idxLabel.className = "provider-slot-index";
+    idxLabel.textContent = idx < 3 ? `最新 ${idx + 1}` : `扩展 ${idx - 2}`;
+    const mInput = document.createElement("input");
+    mInput.type = "text";
+    mInput.className = "provider-slot-input";
+    mInput.value = mVal;
+    mInput.placeholder = "输入模型名或点击下方标签填入";
+    mInput.addEventListener("input", () => { draft.models[idx] = mInput.value; });
+    const isCur = Boolean(mVal && modelPaneActiveInfo.provider === entry.provider && modelPaneActiveInfo.model === mVal.trim());
+    const useBtn = document.createElement("button");
+    useBtn.type = "button";
+    useBtn.className = "provider-slot-use";
+    useBtn.dataset.current = String(isCur);
+    useBtn.textContent = isCur ? "● 当前" : "设为当前";
+    useBtn.disabled = isCur;
+    useBtn.addEventListener("click", async () => {
+      await activateModelPaneSlot(entry, mInput.value);
+      if (onSaved && entry.configured) onSaved();
+      else if (rerender) rerender();
+    });
+    row.append(idxLabel, mInput, useBtn);
+    if (draft.models.length > 1) {
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "provider-slot-del";
+      delBtn.textContent = "×";
+      delBtn.title = "移除此卡槽";
+      delBtn.addEventListener("click", () => {
+        draft.models.splice(idx, 1);
+        if (rerender) rerender();
+      });
+      row.append(delBtn);
+    }
+    slotsList.append(row);
+  });
+
+  body.append(urlWrap, keyWrap, slotsHead, slotsList);
+
+  const fetched = modelPaneFetchedModels[entry.provider] || [];
+  if (fetched.length > 3) {
+    const chipBox = document.createElement("div");
+    chipBox.className = "model-fetched-chips";
+    for (const mid of fetched.slice(3)) {
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "model-fetched-chip";
+      chip.textContent = `+ ${mid}`;
+      chip.title = "点击加入卡槽";
+      chip.addEventListener("click", () => {
+        if (draft.models.includes(mid)) return;
+        const emptyIdx = draft.models.findIndex((x) => !String(x || "").trim());
+        if (emptyIdx >= 0) draft.models[emptyIdx] = mid;
+        else draft.models.push(mid);
+        if (rerender) rerender();
+      });
+      chipBox.append(chip);
+    }
+    body.append(chipBox);
+  }
+
+  const actions = document.createElement("div");
+  actions.className = "provider-actions";
+  const saveBtn = document.createElement("button");
+  saveBtn.type = "button";
+  saveBtn.className = "settings-btn settings-btn-primary";
+  saveBtn.textContent = "保存配置";
+  saveBtn.addEventListener("click", async () => {
+    saveBtn.disabled = true;
+    saveBtn.textContent = "保存中…";
+    try {
+      await saveModelPaneProvider(entry);
+      setModelPaneStatus("saved", `已保存「${entry.name}」的共用配置和 ${(entry.models || []).length} 个模型卡槽。`);
+      if (onSaved) onSaved();
+      else if (rerender) rerender();
+    } catch (err) {
+      setModelPaneStatus("error", err.message || "保存失败");
+    } finally {
+      saveBtn.disabled = false;
+      saveBtn.textContent = "保存配置";
+    }
+  });
+  actions.append(saveBtn);
+  body.append(actions);
+  return body;
+}
+
+function renderModelPaneEditor() {
+  if (!providerEditorContainer) return;
+  providerEditorContainer.innerHTML = "";
+  const entry = modelPaneProviders.find((e) => e.provider === modelPaneEditingProvider);
+  if (!entry) return;
+  if (providerEditorHint) {
+    providerEditorHint.textContent = entry.default_base_url ? `默认端点：${entry.default_base_url}` : "自定义 OpenAI 兼容端点";
+  }
+  const body = buildProviderBody(entry, {
+    rerender: renderModelPaneEditor,
+    onSaved: () => {
+      modelPaneExpandedProvider = "";
       showModelPaneView("configured");
       renderModelPaneProviders();
-    });
-    providerPickerListEl.append(btn);
-  }
+    },
+  });
+  providerEditorContainer.append(body);
 }
 
 function renderModelPaneProviders() {
   if (!providerListEl) return;
   providerListEl.innerHTML = "";
-  const visibleEntries = modelPaneProviders.filter(
-    (entry) => entry.configured || modelPaneAddedProviders.has(entry.provider) || entry.provider === modelPaneExpandedProvider,
-  );
+  const visibleEntries = modelPaneProviders.filter((entry) => entry.configured);
   if (visibleEntries.length === 0) {
     const empty = document.createElement("div");
     empty.className = "provider-empty";
@@ -4412,7 +4737,6 @@ function renderModelPaneProviders() {
     return;
   }
   for (const entry of visibleEntries) {
-    const draft = getModelPaneDraft(entry);
     const isExpanded = modelPaneExpandedProvider === entry.provider;
     const isActiveProv = modelPaneActiveInfo.provider === entry.provider;
     const cardEl = document.createElement("div");
@@ -4449,177 +4773,8 @@ function renderModelPaneProviders() {
       renderModelPaneProviders();
     });
 
-    const body = document.createElement("div");
-    body.className = "provider-body";
+    const body = buildProviderBody(entry, { rerender: renderModelPaneProviders });
     body.hidden = !isExpanded;
-
-    const urlWrap = document.createElement("div");
-    urlWrap.className = "provider-field-row";
-    const urlLabel = document.createElement("label");
-    urlLabel.textContent = "共用 Base URL（留空使用官方默认）";
-    const urlInput = document.createElement("input");
-    urlInput.type = "url";
-    urlInput.value = draft.base_url;
-    urlInput.placeholder = entry.default_base_url || "https://api.example.com/v1";
-    urlInput.addEventListener("input", () => { draft.base_url = urlInput.value; });
-    urlWrap.append(urlLabel, urlInput);
-
-    const keyWrap = document.createElement("div");
-    keyWrap.className = "provider-field-row";
-    const keyLabel = document.createElement("label");
-    keyLabel.textContent = "共用 API Key";
-    const keyRow = document.createElement("div");
-    keyRow.className = "provider-key-row";
-    const keyInput = document.createElement("input");
-    keyInput.type = "password";
-    keyInput.autocomplete = "off";
-    keyInput.value = draft.api_key;
-    keyInput.placeholder = entry.has_api_key ? "已保存；留空保留" : "输入 API Key";
-    keyInput.addEventListener("input", () => { draft.api_key = keyInput.value; });
-    const fetchBtn = document.createElement("button");
-    fetchBtn.type = "button";
-    fetchBtn.className = "model-fetch-btn";
-    fetchBtn.textContent = "拉取模型";
-    fetchBtn.addEventListener("click", async () => {
-      fetchBtn.disabled = true;
-      fetchBtn.textContent = "拉取中…";
-      setModelPaneStatus("", `正在从 ${entry.name} 拉取最新模型…`);
-      try {
-        const resp = await serviceFetch("/model/fetch", {
-          method: "POST",
-          body: {
-            provider: entry.provider,
-            base_url: draft.base_url.trim(),
-            api_key: draft.api_key.trim(),
-          },
-        });
-        const data = await resp.json();
-        if (!resp.ok) throw new Error(data.detail || "拉取模型失败");
-        const models = Array.isArray(data.models) ? data.models : [];
-        const latest3 = Array.isArray(data.latest_models) && data.latest_models.length
-          ? data.latest_models.slice(0, 3)
-          : models.slice(0, 3);
-        modelPaneFetchedModels[entry.provider] = models;
-        if (latest3.length > 0) {
-          draft.models = [...latest3];
-          while (draft.models.length < 3) draft.models.push("");
-          await saveModelPaneProvider(entry);
-        }
-        renderModelPaneProviders();
-        setModelPaneStatus(
-          "saved",
-          latest3.length
-            ? `已拉取 ${models.length} 个模型，3 个卡槽已自动更新为最新对话模型并保存。`
-            : "厂商未返回任何可用模型。",
-        );
-      } catch (err) {
-        setModelPaneStatus("error", err.message || "拉取模型失败。");
-      } finally {
-        fetchBtn.disabled = false;
-        fetchBtn.textContent = "拉取模型";
-      }
-    });
-    keyRow.append(keyInput, fetchBtn);
-    keyWrap.append(keyLabel, keyRow);
-
-    const slotsHead = document.createElement("div");
-    slotsHead.className = "provider-slots-head";
-    const slotsTitle = document.createElement("span");
-    slotsTitle.textContent = "最新 3 个对话模型卡槽（拉取后自动刷新）";
-    const addSlotBtn = document.createElement("button");
-    addSlotBtn.type = "button";
-    addSlotBtn.className = "model-slot-add";
-    addSlotBtn.textContent = "＋ 新增卡槽";
-    addSlotBtn.addEventListener("click", () => {
-      draft.models.push("");
-      renderModelPaneProviders();
-    });
-    slotsHead.append(slotsTitle, addSlotBtn);
-
-    const slotsList = document.createElement("div");
-    slotsList.className = "provider-slots-list";
-    draft.models.forEach((mVal, idx) => {
-      const row = document.createElement("div");
-      row.className = "provider-slot-item";
-      const idxLabel = document.createElement("span");
-      idxLabel.className = "provider-slot-index";
-      idxLabel.textContent = idx < 3 ? `最新 ${idx + 1}` : `扩展 ${idx - 2}`;
-      const mInput = document.createElement("input");
-      mInput.type = "text";
-      mInput.className = "provider-slot-input";
-      mInput.value = mVal;
-      mInput.placeholder = "输入模型名或点击下方标签填入";
-      mInput.addEventListener("input", () => { draft.models[idx] = mInput.value; });
-      const isCur = Boolean(mVal && modelPaneActiveInfo.provider === entry.provider && modelPaneActiveInfo.model === mVal.trim());
-      const useBtn = document.createElement("button");
-      useBtn.type = "button";
-      useBtn.className = "provider-slot-use";
-      useBtn.dataset.current = String(isCur);
-      useBtn.textContent = isCur ? "● 当前" : "设为当前";
-      useBtn.disabled = isCur;
-      useBtn.addEventListener("click", () => void activateModelPaneSlot(entry, mInput.value));
-      row.append(idxLabel, mInput, useBtn);
-      if (draft.models.length > 1) {
-        const delBtn = document.createElement("button");
-        delBtn.type = "button";
-        delBtn.className = "provider-slot-del";
-        delBtn.textContent = "×";
-        delBtn.title = "移除此卡槽";
-        delBtn.addEventListener("click", () => {
-          draft.models.splice(idx, 1);
-          renderModelPaneProviders();
-        });
-        row.append(delBtn);
-      }
-      slotsList.append(row);
-    });
-
-    body.append(urlWrap, keyWrap, slotsHead, slotsList);
-
-    const fetched = modelPaneFetchedModels[entry.provider] || [];
-    if (fetched.length > 3) {
-      const chipBox = document.createElement("div");
-      chipBox.className = "model-fetched-chips";
-      for (const mid of fetched.slice(3)) {
-        const chip = document.createElement("button");
-        chip.type = "button";
-        chip.className = "model-fetched-chip";
-        chip.textContent = `+ ${mid}`;
-        chip.title = "点击加入卡槽";
-        chip.addEventListener("click", () => {
-          if (draft.models.includes(mid)) return;
-          const emptyIdx = draft.models.findIndex((x) => !String(x || "").trim());
-          if (emptyIdx >= 0) draft.models[emptyIdx] = mid;
-          else draft.models.push(mid);
-          renderModelPaneProviders();
-        });
-        chipBox.append(chip);
-      }
-      body.append(chipBox);
-    }
-
-    const actions = document.createElement("div");
-    actions.className = "provider-actions";
-    const saveBtn = document.createElement("button");
-    saveBtn.type = "button";
-    saveBtn.className = "settings-btn settings-btn-primary";
-    saveBtn.textContent = "保存配置";
-    saveBtn.addEventListener("click", async () => {
-      saveBtn.disabled = true;
-      saveBtn.textContent = "保存中…";
-      try {
-        await saveModelPaneProvider(entry);
-        renderModelPaneProviders();
-        setModelPaneStatus("saved", `已保存「${entry.name}」的共用配置和 ${(entry.models || []).length} 个模型卡槽。`);
-      } catch (err) {
-        setModelPaneStatus("error", err.message || "保存失败");
-      } finally {
-        saveBtn.disabled = false;
-        saveBtn.textContent = "保存配置";
-      }
-    });
-    actions.append(saveBtn);
-    body.append(actions);
 
     cardEl.append(headBtn, body);
     providerListEl.append(cardEl);
@@ -4651,12 +4806,9 @@ async function loadModelSettingsPane() {
     const data = await resp.json();
     modelPaneActiveInfo = data.active || { provider: "", model: "", base_url: "" };
     modelPaneProviders = Array.isArray(data.providers) ? data.providers : [];
+    syncFastModelProviderOptions(modelPaneProviders);
     for (const key of Object.keys(modelPaneDrafts)) delete modelPaneDrafts[key];
-    modelPaneAddedProviders = new Set();
-    const firstConfigured = modelPaneProviders.find((e) => e.configured);
-    if (!modelPaneExpandedProvider || !modelPaneProviders.some((e) => e.provider === modelPaneExpandedProvider)) {
-      modelPaneExpandedProvider = modelPaneActiveInfo.provider || firstConfigured?.provider || "";
-    }
+    modelPaneExpandedProvider = "";
     renderModelPaneProviders();
   } catch {
     setModelPaneStatus("error", "无法读取厂商模型列表，请检查本机服务状态。");
@@ -4665,6 +4817,8 @@ async function loadModelSettingsPane() {
 
 openProviderPickerButton?.addEventListener("click", () => showModelPaneView("picker"));
 backToConfiguredButton?.addEventListener("click", () => showModelPaneView("configured"));
+backToPickerButton?.addEventListener("click", () => showModelPaneView("picker"));
+providerSearchInput?.addEventListener("input", () => renderModelPanePicker());
 
 fastModelForm?.addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -6695,28 +6849,51 @@ function renderModelSwitchUI() {
   const activeItem = (modelPresetsState.items || []).find((it) => it.id && it.id === active.id);
   modelSwitchLabel.textContent = activeItem?.label || active.model || "模型";
   if (modelSwitchButton) {
-    modelSwitchButton.title = active.model ? `当前模型：${active.model}（${active.provider || ""}）` : "切换模型";
+    const provTitle = active.provider_name || active.provider || "";
+    modelSwitchButton.title = active.model ? `当前模型：${active.model}${provTitle ? `（${provTitle}）` : ""}` : "切换模型";
   }
   modelSwitchMenu.innerHTML = "";
+  const groups = [];
+  const groupMap = new Map();
   for (const item of modelPresetsState.items || []) {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "model-switch-option";
-    btn.setAttribute("role", "menuitemradio");
-    const isActive = item.id ? item.id === active.id : item.model === active.model && item.provider === active.provider;
-    btn.setAttribute("aria-checked", isActive ? "true" : "false");
-    const left = document.createElement("span");
-    left.textContent = item.label || item.model;
-    const right = document.createElement("span");
-    right.className = "model-switch-option-meta";
-    right.textContent = isActive ? "✓" : item.provider;
-    btn.append(left, right);
-    btn.addEventListener("click", async () => {
-      closeModelSwitchMenu();
-      if (isActive || !item.id) return;
-      await switchModelPreset(item.id);
-    });
-    modelSwitchMenu.append(btn);
+    const provKey = item.provider || "other";
+    if (!groupMap.has(provKey)) {
+      const matched = modelPaneProviders.find((p) => p.provider === provKey);
+      const group = {
+        provider: provKey,
+        name: item.provider_name || matched?.name || provKey,
+        items: [],
+      };
+      groupMap.set(provKey, group);
+      groups.push(group);
+    }
+    groupMap.get(provKey).items.push(item);
+  }
+  for (const group of groups) {
+    const heading = document.createElement("div");
+    heading.className = "model-switch-group-label";
+    heading.textContent = group.name;
+    modelSwitchMenu.append(heading);
+    for (const item of group.items) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "model-switch-option is-grouped";
+      btn.setAttribute("role", "menuitemradio");
+      const isActive = item.id ? item.id === active.id : item.model === active.model && item.provider === active.provider;
+      btn.setAttribute("aria-checked", isActive ? "true" : "false");
+      const left = document.createElement("span");
+      left.textContent = item.label || item.model;
+      const right = document.createElement("span");
+      right.className = "model-switch-option-meta";
+      right.textContent = isActive ? "✓" : "";
+      btn.append(left, right);
+      btn.addEventListener("click", async () => {
+        closeModelSwitchMenu();
+        if (isActive || !item.id) return;
+        await switchModelPreset(item.id);
+      });
+      modelSwitchMenu.append(btn);
+    }
   }
   const divider = document.createElement("div");
   divider.className = "model-switch-divider";
@@ -6742,6 +6919,7 @@ async function loadModelPresets() {
       items: Array.isArray(data.items) ? data.items : [],
     };
     renderModelSwitchUI();
+    syncOnboardingStatus();
   } catch {
     // 连接尚未就绪或离线时忽略
   }
@@ -6782,4 +6960,93 @@ modelSwitchButton?.addEventListener("click", (event) => {
 document.addEventListener("click", (event) => {
   if (!modelSwitchMenu || modelSwitchMenu.classList.contains("hidden")) return;
   if (!event.target.closest?.("#modelSwitcher")) closeModelSwitchMenu();
+});
+
+// ==================== 首次安装新手引导 ====================
+const ONBOARDING_STORAGE_KEY = "axu-onboarding-seen-v1";
+let onboardingStepIndex = 0;
+
+function markOnboardingSeen() {
+  try { localStorage.setItem(ONBOARDING_STORAGE_KEY, "1"); } catch { /* 忽略本地存储写入异常 */ }
+}
+
+function syncOnboardingStatus() {
+  if (onboardingModelSummary) {
+    const active = modelPresetsState?.active || {};
+    onboardingModelSummary.textContent = active.model
+      ? `当前已配置：${active.model}${active.provider_name ? `（${active.provider_name}）` : ""}；也可随时新增更多厂商。`
+      : "支持 DeepSeek、通义千问、Kimi、智谱、OpenAI、Claude 等 20+ 国内外模型厂商。";
+  }
+  if (onboardingDirSummary) {
+    onboardingDirSummary.textContent = currentWorkingDirectory
+      ? `当前工作目录：${directoryLabel(currentWorkingDirectory)}；可随时在左侧「项目」切换。`
+      : "选择你要让阿序协助处理的本地文件夹，后续可随时在左侧「项目」切换。";
+  }
+}
+
+function setOnboardingStep(step) {
+  onboardingStepIndex = step === 1 ? 1 : 0;
+  if (onboardingStep0) onboardingStep0.hidden = onboardingStepIndex !== 0;
+  if (onboardingStep1) onboardingStep1.hidden = onboardingStepIndex !== 1;
+  if (onboardingPrevButton) onboardingPrevButton.hidden = onboardingStepIndex === 0;
+  if (onboardingNextButton) onboardingNextButton.textContent = onboardingStepIndex === 1 ? "开始使用" : "下一步";
+  onboardingDialog?.querySelectorAll(".onboarding-dot").forEach((dot) => {
+    dot.dataset.active = String(Number(dot.dataset.dotStep) === onboardingStepIndex);
+  });
+  if (onboardingStepIndex === 1) syncOnboardingStatus();
+}
+
+function openOnboardingDialog({ step = 0 } = {}) {
+  if (!onboardingDialog) return;
+  setOnboardingStep(step);
+  openModalDialog(onboardingDialog);
+}
+
+function maybeShowFirstRunOnboarding() {
+  if (!onboardingDialog) return;
+  try {
+    if (localStorage.getItem(ONBOARDING_STORAGE_KEY) === "1") return;
+  } catch {
+    return;
+  }
+  if (document.querySelector("dialog.axu-modal-open[open]")) return;
+  markOnboardingSeen();
+  openOnboardingDialog({ step: 0 });
+}
+
+onboardingDialog?.addEventListener("close", markOnboardingSeen);
+closeOnboardingDialogButton?.addEventListener("click", () => onboardingDialog?.close());
+onboardingSkipButton?.addEventListener("click", () => onboardingDialog?.close());
+onboardingPrevButton?.addEventListener("click", () => setOnboardingStep(0));
+onboardingNextButton?.addEventListener("click", () => {
+  if (onboardingStepIndex === 0) setOnboardingStep(1);
+  else onboardingDialog?.close();
+});
+onboardingConfigModelButton?.addEventListener("click", () => {
+  markOnboardingSeen();
+  onboardingDialog?.close();
+  openSettingsAtTab("model");
+});
+onboardingChooseDirButton?.addEventListener("click", () => {
+  requestDirectory();
+});
+openOnboardingButton?.addEventListener("click", () => {
+  openOnboardingDialog({ step: 0 });
+});
+if (window.parent === window) {
+  maybeShowFirstRunOnboarding();
+}
+
+allowAllConfirmDialog?.addEventListener("close", () => {
+  if (!allowAllConfirmed && executionModeSelect) {
+    executionModeSelect.value = committedExecutionMode;
+  }
+  allowAllConfirmed = false;
+});
+closeAllowAllConfirmDialogButton?.addEventListener("click", () => allowAllConfirmDialog?.close());
+cancelAllowAllButton?.addEventListener("click", () => allowAllConfirmDialog?.close());
+confirmAllowAllButton?.addEventListener("click", () => {
+  allowAllConfirmed = true;
+  persistExecutionMode("allow_all");
+  allowAllConfirmDialog?.close();
 });

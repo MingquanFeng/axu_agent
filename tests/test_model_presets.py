@@ -188,7 +188,34 @@ def test_provider_shared_config_and_latest_fetch_order(isolated_model_env, monke
     assert mimo["models"] == ["mimo-v2.6-flash", "mimo-v2.6-pro", "mimo-v2.6-pro-ultra"]
     assert mimo["has_api_key"] is True
 
-    # 同步写入 presets 供输入栏下拉菜单直接读取
+    # 验证国内外热门模型厂商均已注册并返回 region 与默认 Base URL
+    all_providers = {p["provider"]: p for p in listed.json()["providers"]}
+    for expected in (
+        "deepseek", "qwen", "zhipu", "moonshot", "doubao", "minimax",
+        "stepfun", "mimo", "siliconflow", "baichuan", "hunyuan", "ernie",
+        "openai", "anthropic", "gemini", "xai", "groq", "openrouter", "mistral",
+        "ollama", "custom",
+    ):
+        assert expected in all_providers, f"missing provider {expected}"
+    assert all_providers["qwen"]["region"] == "domestic"
+    assert all_providers["anthropic"]["region"] == "international"
+    assert all_providers["ollama"]["region"] == "local"
+    assert all_providers["deepseek"]["configured"] is True
+    assert all_providers["qwen"]["configured"] is False
+
+    # 验证新增厂商（如 qwen / anthropic）通过 OpenAI 兼容层构建默认 base_url
+    captured_build: dict[str, object] = {}
+    import langchain.chat_models as chat_models_mod
+
+    monkeypatch.setattr(chat_models_mod, "init_chat_model", lambda **kw: captured_build.update(kw) or object())
+    config_mod.ModelConfig(provider="qwen", model="qwen-max", api_key="sk-qwen").build()
+    assert captured_build["model_provider"] == "openai"
+    assert captured_build["base_url"] == "https://dashscope.aliyuncs.com/compatible-mode/v1"
+    captured_build.clear()
+    config_mod.ModelConfig(provider="ollama", model="qwen2.5:14b", api_key="").build()
+    assert captured_build["model_provider"] == "openai"
+    assert captured_build["base_url"] == "http://127.0.0.1:11434/v1"
+    assert captured_build["api_key"] == "ollama"
     presets = client.get("/model/presets").json()["items"]
     assert [p["model"] for p in presets if p["provider"] == "mimo"] == [
         "mimo-v2.6-flash",

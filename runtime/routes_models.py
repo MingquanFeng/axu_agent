@@ -13,22 +13,15 @@ import uuid
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from agent.config import MODEL_PROVIDER_SPECS, VALID_MODEL_PROVIDERS
+
 router = APIRouter()
 
-_VALID_PROVIDERS = frozenset({"openai", "deepseek", "stepfun", "mimo"})
-_PROVIDER_ORDER = ("deepseek", "openai", "stepfun", "mimo")
-_PROVIDER_LABELS = {
-    "deepseek": "DeepSeek",
-    "openai": "OpenAI 兼容接口",
-    "stepfun": "阶跃星辰（StepFun）",
-    "mimo": "小米 MiMo",
-}
-_DEFAULT_BASE_URLS = {
-    "openai": "https://api.openai.com/v1",
-    "deepseek": "https://api.deepseek.com/v1",
-    "stepfun": "https://api.stepfun.com/v1",
-    "mimo": "https://api.xiaomimimo.com/v1",
-}
+_VALID_PROVIDERS = VALID_MODEL_PROVIDERS
+_PROVIDER_ORDER = tuple(pid for pid, _, _, _ in MODEL_PROVIDER_SPECS)
+_PROVIDER_LABELS = {pid: label for pid, label, _, _ in MODEL_PROVIDER_SPECS}
+_DEFAULT_BASE_URLS = {pid: url for pid, _, url, _ in MODEL_PROVIDER_SPECS}
+_PROVIDER_REGIONS = {pid: region for pid, _, _, region in MODEL_PROVIDER_SPECS}
 _PRESET_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 _NON_CHAT_MODEL_RE = re.compile(
     r"(?:^|[-_./])(asr|tts|voice|voiceclone|whisper|embed|embedding|rerank|"
@@ -186,6 +179,7 @@ def _active_summary(items: list[dict[str, Any]]) -> dict[str, str]:
     return {
         "id": active_id,
         "provider": MODEL.provider,
+        "provider_name": _PROVIDER_LABELS.get(MODEL.provider, MODEL.provider),
         "model": MODEL.model,
         "base_url": MODEL.base_url or "",
     }
@@ -258,6 +252,7 @@ def list_model_providers() -> dict[str, Any]:
         providers.append({
             "provider": prov,
             "name": _PROVIDER_LABELS.get(prov, prov),
+            "region": _PROVIDER_REGIONS.get(prov, "local"),
             "default_base_url": _DEFAULT_BASE_URLS.get(prov, ""),
             "base_url": base_url,
             "has_api_key": has_key,
@@ -336,6 +331,7 @@ def list_model_presets() -> dict[str, Any]:
     serialized = [
         {
             **item,
+            "provider_name": _PROVIDER_LABELS.get(item["provider"], item["provider"]),
             "has_api_key": _has_preset_secret(item["id"]),
         }
         for item in items
@@ -347,6 +343,7 @@ def list_model_presets() -> dict[str, Any]:
             "id": "",
             "label": MODEL.model,
             "provider": MODEL.provider,
+            "provider_name": _PROVIDER_LABELS.get(MODEL.provider, MODEL.provider),
             "model": MODEL.model,
             "base_url": MODEL.base_url or "",
             "has_api_key": bool(MODEL.api_key),
@@ -526,16 +523,17 @@ async def fetch_provider_models(payload: ModelFetchPayload) -> dict[str, Any]:
         cur_norm = (MODEL.base_url or _DEFAULT_BASE_URLS.get(MODEL.provider, "")).rstrip("/")
         if req_norm == cur_norm:
             api_key = MODEL.api_key or ""
-    if not api_key:
+    if not api_key and provider != "ollama":
         raise HTTPException(status_code=400, detail="请先填写 API Key（或选择已保存凭据的预设）后再拉取模型列表。")
 
     endpoint = base_url.rstrip("/")
     models_url = endpoint if endpoint.endswith("/models") else f"{endpoint}/models"
 
     def _do_fetch() -> dict[str, Any]:
+        headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
         resp = httpx.get(
             models_url,
-            headers={"Authorization": f"Bearer {api_key}"},
+            headers=headers,
             timeout=10.0,
         )
         if resp.status_code in (401, 403):

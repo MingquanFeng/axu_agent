@@ -719,6 +719,33 @@ fn write_private_config(path: &std::path::Path, contents: &str) -> Result<(), St
     result.map_err(|error| format!("无法保存模型配置：{error}"))
 }
 
+fn is_supported_model_provider(provider: &str) -> bool {
+    matches!(
+        provider,
+        "openai"
+            | "deepseek"
+            | "qwen"
+            | "zhipu"
+            | "moonshot"
+            | "doubao"
+            | "minimax"
+            | "stepfun"
+            | "mimo"
+            | "siliconflow"
+            | "baichuan"
+            | "hunyuan"
+            | "ernie"
+            | "anthropic"
+            | "gemini"
+            | "xai"
+            | "groq"
+            | "openrouter"
+            | "mistral"
+            | "ollama"
+            | "custom"
+    )
+}
+
 fn save_model_settings_file(
     path: &std::path::Path, provider: &str, model: &str, base_url: &str, api_key: &str,
 ) -> Result<ModelSettings, String> {
@@ -726,8 +753,8 @@ fn save_model_settings_file(
     let model = model.trim();
     let base_url = base_url.trim();
     let api_key = api_key.trim();
-    if !matches!(provider, "openai" | "deepseek" | "stepfun" | "mimo") {
-        return Err("当前桌面设置只支持 openai、deepseek、stepfun 和 mimo 供应商。".into());
+    if !is_supported_model_provider(provider) {
+        return Err(format!("不支持的模型供应商：{provider}。"));
     }
     if model.is_empty() || model.len() > 128 || model.chars().any(char::is_control) {
         return Err("模型名不能为空、超过 128 字符或包含控制字符。".into());
@@ -766,8 +793,8 @@ fn save_fast_model_settings_file(
     let fast_provider = fast_provider.trim();
     let fast_model = fast_model.trim();
     let fast_base_url = fast_base_url.trim();
-    if !fast_provider.is_empty() && !matches!(fast_provider, "openai" | "deepseek" | "stepfun" | "mimo") {
-        return Err("快模型供应商只支持继承主模型或 openai、deepseek、stepfun、mimo。".into());
+    if !fast_provider.is_empty() && !is_supported_model_provider(fast_provider) {
+        return Err(format!("不支持的快模型供应商：{fast_provider}。"));
     }
     if fast_model.len() > 128 || fast_model.chars().any(char::is_control) {
         return Err("快模型名不能超过 128 字符或包含控制字符。".into());

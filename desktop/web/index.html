@@ -895,6 +895,17 @@
         const data = await resp.json();
         activeModelInfo = data.active || { provider: "", model: "", base_url: "" };
         providerEntries = Array.isArray(data.providers) ? data.providers : [];
+        if (fastModelProvider && providerEntries.length) {
+          const curFast = fastModelProvider.value;
+          fastModelProvider.innerHTML = '<option value="">继承主模型供应商</option>';
+          for (const entry of providerEntries) {
+            const opt = document.createElement("option");
+            opt.value = entry.provider;
+            opt.textContent = entry.name;
+            fastModelProvider.append(opt);
+          }
+          fastModelProvider.value = curFast;
+        }
         // 重置草稿缓存以反映最新已保存状态
         for (const key of Object.keys(providerDrafts)) delete providerDrafts[key];
         addedProviders = new Set();

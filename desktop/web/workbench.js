@@ -188,7 +188,6 @@ const sidebarConnectionText = $("#sidebarConnectionText");
 const sidebarConnectionUrl = $("#sidebarConnectionUrl");
 const sidebarRetryButton = $("#sidebarRetryButton");
 const sidebarProjectName = $("#sidebarProjectName");
-const sidebarProjectPath = $("#sidebarProjectPath");
 const sidebarProject = $("#sidebarProject");
 const sidebarDirectoryCollapse = $("#sidebarDirectoryCollapse");
 const sidebarChooseDirectory = $("#sidebarChooseDirectory");
@@ -582,11 +581,13 @@ function directoryChoice(path) {
   const name = document.createElement("span");
   name.className = "thread-project-name";
   name.textContent = directoryLabel(path);
-  const detail = document.createElement("span");
-  detail.className = "thread-project-path";
-  const shortPath = path.replace(/^\/Users\/[^/]+/, "~");
-  detail.textContent = isMissing ? `${shortPath} · 目录不存在` : shortPath;
-  copy.append(name, detail);
+  copy.append(name);
+  if (isMissing) {
+    const detail = document.createElement("span");
+    detail.className = "thread-project-path";
+    detail.textContent = "目录不存在";
+    copy.append(detail);
+  }
   button.append(copy);
   button.addEventListener("click", () => {
     closeDirectoryMenu();
@@ -665,9 +666,6 @@ function setWorkingDirectory(path, directories) {
     : "尚未收到工作目录信息";
   sidebarProjectName.textContent = directoryName;
   sidebarProjectName.title = currentWorkingDirectory || "当前工作目录";
-  sidebarProjectPath.textContent = currentWorkingDirectory
-    ? currentWorkingDirectory.replace(/^\/Users\/[^/]+/, "~")
-    : "选择一个工作目录开始";
   renderSavedDirectoryLists();
   void checkSavedDirectories(savedDirectories);
   historyScope.hidden = !currentWorkingDirectory;
@@ -1557,10 +1555,7 @@ function renderSidebarThread(session) {
     running.textContent = "运行中";
     title.append(running);
   }
-  const meta = document.createElement("span");
-  meta.className = "thread-item-meta";
-  meta.textContent = `${session.message_count || 0} 条消息`;
-  item.append(title, meta);
+  item.append(title);
   item.addEventListener("click", () => recoverThread({
     thread_id: session.thread_id,
     instruction: session.title,

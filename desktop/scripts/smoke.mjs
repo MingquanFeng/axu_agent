@@ -202,8 +202,10 @@ try:
         page.locator("#approvalApproveButton, button:has-text('仅允许本次'), button:has-text('允许')").first.click()
         page.wait_for_function("() => document.body.innerText.includes('[未验证提醒]')", timeout=3000)
 
-        # 验证项目下默认显示 6 条会话、点击显示更多可展开剩余会话
+        # 验证项目下默认显示 6 条会话、不显示目录路径和消息数、点击显示更多可展开剩余会话
         page.wait_for_function("() => document.querySelectorAll('#sidebarThreadList .thread-item').length === 6", timeout=3000)
+        assert page.locator("#sidebarProjectPath").count() == 0, "sidebarProjectPath should be removed"
+        assert page.locator("#sidebarThreadList .thread-item-meta").count() == 0, "thread message count should not be rendered"
         assert page.locator("#sidebarThreadExpandButton").is_visible(), "expand button should be visible"
         page.locator("#sidebarThreadExpandButton").click()
         page.wait_for_function("() => document.querySelectorAll('#sidebarThreadList .thread-item').length === 10", timeout=3000)

@@ -506,8 +506,11 @@ fn open_external_url(url: String) -> Result<(), String> {
     }
     #[cfg(target_os = "windows")]
     {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         std::process::Command::new("cmd")
             .args(["/C", "start", "", trimmed])
+            .creation_flags(CREATE_NO_WINDOW)
             .spawn()
             .map_err(|error| format!("无法打开默认浏览器：{error}"))?;
         return Ok(());
@@ -1270,8 +1273,11 @@ fn stop_runtime(state: &RuntimeState) {
     }
     #[cfg(windows)]
     {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         let _ = std::process::Command::new("taskkill")
             .args(["/PID", &pid_num.to_string(), "/T", "/F"])
+            .creation_flags(CREATE_NO_WINDOW)
             .output();
     }
 
@@ -1292,8 +1298,11 @@ fn stop_runtime(state: &RuntimeState) {
         }
         #[cfg(windows)]
         {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
             let _ = std::process::Command::new("taskkill")
                 .args(["/PID", &pid_num.to_string(), "/T", "/F"])
+                .creation_flags(CREATE_NO_WINDOW)
                 .output();
         }
         let _ = child.kill();

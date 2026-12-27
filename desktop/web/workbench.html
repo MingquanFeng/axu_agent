@@ -6,11 +6,22 @@
   <meta name="theme-color" content="#f3f5f8">
   <title>阿序 · Axu</title>
   <link rel="stylesheet" href="./workbench.css">
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
-  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
 </head>
 <body>
-  <script>if (window.parent !== window) document.documentElement.classList.add("embedded");</script>
+  <script>
+    if (window.parent !== window) document.documentElement.classList.add("embedded");
+    // 异步非阻塞加载 KaTeX，避免外网 CDN 慢或离线时阻塞工作台启动脚本。
+    window.addEventListener("DOMContentLoaded", () => {
+      const link = document.createElement("link");
+      link.rel = "stylesheet";
+      link.href = "https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css";
+      document.head.appendChild(link);
+      const script = document.createElement("script");
+      script.async = true;
+      script.src = "https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js";
+      document.head.appendChild(script);
+    }, { once: true });
+  </script>
   <header class="topbar">
     <div class="brand">
     <img class="brand-logo" src="./assets/automation-agent-logo.png" alt="" aria-hidden="true">

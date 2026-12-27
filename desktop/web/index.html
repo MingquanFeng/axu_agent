@@ -1222,7 +1222,7 @@
             connectButton.disabled = false;
             connectButton.textContent = "保存并连接";
           }
-        }, 8000);
+        }, 15000);
         frame.src = "./workbench.html";
       }
       serviceLabel.textContent = `· ${origin}`;
@@ -1366,6 +1366,7 @@
       } else if (message?.type === "automation-agent.workbench.ready") {
         clearTimeout(frameTimer);
         frameLoaded = true;
+        frame.hidden = false;
         updateSettingsEntry();
         setConnection("connecting", "正在连接 Agent", currentOrigin);
         setStatus("", "工作台已载入，正在建立 Agent 连接…");
@@ -1375,8 +1376,11 @@
         setConnection(message.state, message.label || "Agent 状态已更新", currentOrigin);
         if (message.state === "connected") {
           clearTimeout(frameTimer);
+          frame.hidden = false;
           setStatus("connected", workspace.dataset.mode === "loading" ? "准备就绪" : "Agent 已连接。重连不会重发任务。");
-          finishLaunch();
+          if (workspace.dataset.mode === "loading") finishLaunch();
+          else workspace.dataset.mode = "app";
+          showSettings(false);
           connectButton.disabled = false;
           connectButton.textContent = "保存并连接";
         } else if (message.state === "error" || message.state === "idle") {
@@ -1388,9 +1392,11 @@
         connectButton.disabled = false;
         connectButton.textContent = "保存并连接";
         if (message.connected) {
+          frame.hidden = false;
           setConnection("connected", "已连接", currentOrigin);
           setStatus("connected", workspace.dataset.mode === "loading" ? "准备就绪" : "WebSocket 已重新连接；没有重发任务。");
-          finishLaunch();
+          if (workspace.dataset.mode === "loading") finishLaunch();
+          else workspace.dataset.mode = "app";
           showSettings(false);
         } else {
           setConnection("error", "连接失败", currentOrigin);

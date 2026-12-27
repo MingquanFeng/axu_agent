@@ -363,7 +363,13 @@ async def delete_model_provider(provider: str, request: Request) -> dict[str, An
             server_mod._update_env_file,
             {"LLM_MODEL": "", "LLM_BASE_URL": "", "LLM_API_KEY": ""},
         )
-        await asyncio.to_thread(server_mod.reload_agent)
+        try:
+            await asyncio.to_thread(server_mod.reload_agent)
+        except Exception:
+            # 清空当前激活厂商后可能已无可用凭据，仅刷新内存配置即可，不阻断删除
+            from agent.config import reload_model_config
+
+            await asyncio.to_thread(reload_model_config)
 
     return {"removed": prov, "ok": True}
 
@@ -510,6 +516,7 @@ async def switch_model(payload: ModelSwitchPayload, request: Request) -> dict[st
         "LLM_MODEL": target["model"],
         "LLM_BASE_URL": target["base_url"],
     }
+    resolved_key = ""
     if preset_id and is_keychain_supported():
         preset_key = get_secret(_secret_account(preset_id)) or get_secret(_provider_secret_account(target["provider"]))
         if preset_key:
@@ -520,6 +527,7 @@ async def switch_model(payload: ModelSwitchPayload, request: Request) -> dict[st
             # 清空进程级旧 Key，避免覆盖 reload_model_config 读取的新 Keychain 凭据
             os.environ.pop("LLM_API_KEY", None)
             updates["LLM_API_KEY"] = ""
+            resolved_key = preset_key
     elif not preset_id and is_keychain_supported():
         shared_key = get_secret(_provider_secret_account(target["provider"]))
         if shared_key:
@@ -529,9 +537,23 @@ async def switch_model(payload: ModelSwitchPayload, request: Request) -> dict[st
                 raise HTTPException(status_code=400, detail=str(exc)) from exc
             os.environ.pop("LLM_API_KEY", None)
             updates["LLM_API_KEY"] = ""
+            resolved_key = shared_key
+
+    if target["provider"] != "ollama" and not resolved_key:
+        fallback_key = os.getenv("LLM_API_KEY", "").strip() or (
+            get_secret("LLM_API_KEY") if is_keychain_supported() else ""
+        )
+        if not fallback_key:
+            raise HTTPException(status_code=422, detail="请先配置并保存该模型厂商的 API Key。")
 
     await asyncio.to_thread(server_mod._update_env_file, updates)
-    await asyncio.to_thread(server_mod.reload_agent)
+    try:
+        await asyncio.to_thread(server_mod.reload_agent)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=422,
+            detail=f"切换模型失败，请检查模型名称、Base URL 与 API Key 是否有效（{type(exc).__name__}）。",
+        ) from exc
     return {
         "status": "ok",
         "preset_id": target["id"],

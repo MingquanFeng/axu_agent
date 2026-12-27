@@ -40,6 +40,9 @@ def resolve_workspace(requested: str | None, *, managed: bool) -> Path:
         return DATA_DIR.resolve()
 
     allowed = _saved_workspaces()
+    default_data = DATA_DIR.resolve()
+    if default_data.is_dir() and default_data not in allowed:
+        allowed = (*allowed, default_data)
     if not allowed:
         raise ValueError("桌面宿主没有可用的已确认工作目录。")
     if requested is None:

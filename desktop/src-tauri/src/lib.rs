@@ -154,13 +154,17 @@ fn read_working_directories(
     settings_path: &std::path::Path,
     default_working_directory: &std::path::Path,
 ) -> Result<(PathBuf, Vec<PathBuf>), String> {
+    let canonical_default = fs::canonicalize(default_working_directory).map_err(|error| {
+        format!("无法确定默认工作目录：{error}")
+    })?;
     let mut working_directories = Vec::new();
     let saved = fs::read_to_string(settings_path).unwrap_or_default();
     for line in saved.lines().filter(|line| !line.is_empty()) {
         let path = PathBuf::from(line);
         // 暂未挂载的外置目录仍保留入口；启动时选第一个可用目录。
         let path = fs::canonicalize(&path).unwrap_or(path);
-        if !working_directories.contains(&path) {
+        // 默认内部 data 目录仅作运行时兜底，不作为用户项目展示在侧栏。
+        if path != canonical_default && !working_directories.contains(&path) {
             working_directories.push(path);
         }
     }
@@ -168,12 +172,7 @@ fn read_working_directories(
         .iter()
         .find(|path| path.is_dir())
         .cloned()
-        .unwrap_or(fs::canonicalize(default_working_directory).map_err(|error| {
-            format!("无法确定默认工作目录：{error}")
-        })?);
-    if !working_directories.contains(&working_directory) {
-        working_directories.push(working_directory.clone());
-    }
+        .unwrap_or(canonical_default);
     Ok((working_directory, working_directories))
 }
 
@@ -293,6 +292,24 @@ mod workspace_tests {
         assert_eq!(after_restart, b);
         assert_eq!(switched_back, a);
         assert_eq!(final_list, [a, b]);
+    }
+
+    #[test]
+    fn default_data_directory_is_not_listed_as_user_project() {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let canonical_root = fs::canonicalize(&root).unwrap();
+        let settings = std::env::temp_dir().join(format!("axu-default-dir-test-{}.txt", std::process::id()));
+        let _ = fs::remove_file(&settings);
+
+        let (active, list) = read_working_directories(&settings, &root).unwrap();
+        assert_eq!(active, canonical_root);
+        assert!(list.is_empty());
+
+        fs::write(&settings, format!("{}\n", canonical_root.display())).unwrap();
+        let (active_after, list_after) = read_working_directories(&settings, &root).unwrap();
+        fs::remove_file(&settings).unwrap();
+        assert_eq!(active_after, canonical_root);
+        assert!(list_after.is_empty());
     }
 
     #[test]
@@ -1062,6 +1079,31 @@ fn create_runtime_state(app: &tauri::AppHandle) -> Result<Arc<RuntimeState>, Str
     }))
 }
 
+fn resolve_onedir_runtime_binary(app: &tauri::AppHandle) -> Option<PathBuf> {
+    let exe_name = if cfg!(target_os = "windows") {
+        "axu-agent-runtime.exe"
+    } else {
+        "axu-agent-runtime"
+    };
+    if let Ok(resource_dir) = app.path().resource_dir() {
+        let bundled = resource_dir
+            .join("runtime-dist")
+            .join("axu-agent-runtime")
+            .join(exe_name);
+        if bundled.is_file() {
+            return Some(bundled);
+        }
+    }
+    let dev_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("runtime-dist")
+        .join("axu-agent-runtime")
+        .join(exe_name);
+    if dev_path.is_file() {
+        return Some(dev_path);
+    }
+    None
+}
+
 fn generate_startup_credentials() -> Result<(String, String), String> {
     // 每次启动轮换凭证。健康检查验证独立标记，不向探测端口发送访问凭证。
     let mut startup_random = [0_u8; 64];
@@ -1100,10 +1142,15 @@ fn start_runtime(app: &tauri::AppHandle, state: &Arc<RuntimeState>) -> Result<()
     if !allow_schedule {
         args.push("--no-schedule".to_string());
     }
-    let mut command = app
-        .shell()
-        .sidecar(SIDECAR_NAME)
-        .map_err(|error| format!("找不到已打包的 Python sidecar：{error}"))?
+    let onedir_binary = resolve_onedir_runtime_binary(app);
+    let mut command = match onedir_binary {
+        Some(path) => app.shell().command(path),
+        None => app
+            .shell()
+            .sidecar(SIDECAR_NAME)
+            .map_err(|error| format!("找不到已打包的 Python sidecar：{error}"))?,
+    };
+    command = command
         .args(args)
         .env("AUTOMATION_AGENT_HOME", &state.app_home)
         .env("__CLI_DATA_DIR__", &working_directory)

@@ -28,7 +28,7 @@
   "bundle": {
     "active": true,
     "targets": ["app"],
-    "externalBin": ["binaries/axu-agent-runtime"],
+    "resources": ["runtime-dist/axu-agent-runtime"],
     "category": "DeveloperTool",
     "shortDescription": "阿序测试版 · Axu Test（P8 隔离验收专用）",
     "longDescription": "用于 ~/Documents/AXU 隔离环境下的 macOS 桌面真实验收，不触碰正式版配置与数据。",

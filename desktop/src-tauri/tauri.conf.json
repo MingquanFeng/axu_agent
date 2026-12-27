@@ -30,7 +30,7 @@
   "bundle": {
     "active": true,
     "targets": ["app"],
-    "externalBin": ["binaries/axu-agent-runtime"],
+    "resources": ["runtime-dist/axu-agent-runtime"],
     "category": "DeveloperTool",
     "shortDescription": "阿序 · Axu，你的个人桌面 AI Agent",
     "longDescription": "通过本机 Agent 服务运行连续对话、查看工具事件并处理逐次授权。",

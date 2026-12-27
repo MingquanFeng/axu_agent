@@ -11,7 +11,8 @@ DESKTOP_DIR = Path(__file__).resolve().parents[1]
 PROJECT_ROOT = DESKTOP_DIR.parent
 BUILD_DIR = DESKTOP_DIR / "build" / "pyinstaller"
 OUTPUT_DIR = BUILD_DIR / "dist"
-TARGET_DIR = DESKTOP_DIR / "src-tauri" / "binaries"
+TARGET_DIR = DESKTOP_DIR / "src-tauri" / "runtime-dist"
+LEGACY_BINARIES_DIR = DESKTOP_DIR / "src-tauri" / "binaries"
 ENTRY_POINT = DESKTOP_DIR / "runtime_sidecar.py"
 EXCLUDED_MODULES: tuple[str, ...] = (
     "torch", "torchvision", "torchaudio",
@@ -68,14 +69,16 @@ def find_rustc() -> str:
 
 
 def build_pyinstaller_args(python: Path) -> list[str]:
-    """生成 macOS 单文件 sidecar 的 PyInstaller 构建参数，并排除无关重型依赖。"""
+    """生成目录模式 sidecar 的 PyInstaller 构建参数，避免每次启动单文件自解压耗时。"""
     args = [
         str(python),
         "-m",
         "PyInstaller",
         "--noconfirm",
         "--clean",
-        "--onefile",
+        "--onedir",
+        "--contents-directory",
+        "_internal",
         "--name",
         "axu-agent-runtime",
         "--paths",
@@ -161,15 +164,24 @@ def main() -> None:
         fail(f"暂不支持当前 Rust 构建目标：{target}")
 
     exe_suffix = ".exe" if "windows" in target else ""
-    output_binary = OUTPUT_DIR / f"axu-agent-runtime{exe_suffix}"
+    output_dir = OUTPUT_DIR / "axu-agent-runtime"
+    output_binary = output_dir / f"axu-agent-runtime{exe_suffix}"
     subprocess.run(build_pyinstaller_args(python), cwd=PROJECT_ROOT, check=True)
+    if not output_binary.is_file():
+        fail(f"未找到 PyInstaller 生成的可执行文件：{output_binary}")
 
     TARGET_DIR.mkdir(parents=True, exist_ok=True)
-    target_binary = TARGET_DIR / f"axu-agent-runtime-{target}{exe_suffix}"
-    shutil.copy2(output_binary, target_binary)
+    target_dir = TARGET_DIR / "axu-agent-runtime"
+    if target_dir.exists():
+        shutil.rmtree(target_dir)
+    shutil.copytree(output_dir, target_dir, symlinks=True)
+    target_binary = target_dir / f"axu-agent-runtime{exe_suffix}"
     if os.name == "posix":
         target_binary.chmod(0o755)
-    print(f"已生成 Tauri sidecar：{target_binary}")
+    legacy_binary = LEGACY_BINARIES_DIR / f"axu-agent-runtime-{target}{exe_suffix}"
+    if legacy_binary.exists():
+        legacy_binary.unlink()
+    print(f"已生成 Tauri 目录模式 runtime：{target_dir}")
 
 
 if __name__ == "__main__":

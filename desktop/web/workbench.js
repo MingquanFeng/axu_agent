@@ -215,6 +215,10 @@ const serviceBackgroundSchedulerToggle = $("#serviceBackgroundSchedulerToggle");
 const serviceAutostartWrap = $("#serviceAutostartWrap");
 const serviceAutostartToggle = $("#serviceAutostartToggle");
 const serviceRuntimeDetails = $("#serviceRuntimeDetails");
+const serviceConfigPathText = $("#serviceConfigPathText");
+const serviceLogPathText = $("#serviceLogPathText");
+const serviceCopyConfigPathButton = $("#serviceCopyConfigPathButton");
+const serviceCopyLogPathButton = $("#serviceCopyLogPathButton");
 const serviceRuntimeLog = $("#serviceRuntimeLog");
 const openTaskReportButton = $("#openTaskReportButton");
 const taskReportDialog = $("#taskReportDialog");
@@ -246,6 +250,8 @@ const onboardingNextButton = $("#onboardingNextButton");
 const sidebarRetryButton = $("#sidebarRetryButton");
 const sidebarProjectName = $("#sidebarProjectName");
 const sidebarProject = $("#sidebarProject");
+const sidebarProjectRow = $("#sidebarProjectRow");
+const sidebarProjectNewChatButton = $("#sidebarProjectNewChatButton");
 const sidebarDirectoryCollapse = $("#sidebarDirectoryCollapse");
 const sidebarChooseDirectory = $("#sidebarChooseDirectory");
 const sidebarSavedDirectories = $("#sidebarSavedDirectories");
@@ -538,6 +544,72 @@ function applyTheme(theme) {
 }
 try { applyTheme(localStorage.getItem("axu-theme")); } catch { applyTheme("light"); }
 
+function showInAppModal({ title, message, confirmText = "确认", cancelText = "取消", danger = false, isPrompt = false, defaultValue = "" }) {
+  return new Promise((resolve) => {
+    const dialog = document.createElement("dialog");
+    dialog.className = "app-modal-dialog";
+    dialog.tabIndex = -1;
+    const body = document.createElement("form");
+    body.className = "app-modal-body";
+    body.method = "dialog";
+    const h = document.createElement("h3");
+    h.className = "app-modal-title";
+    h.textContent = title || (isPrompt ? "输入" : "确认操作");
+    const p = document.createElement("p");
+    p.className = "app-modal-message";
+    p.textContent = message || "";
+    body.append(h, p);
+    let input = null;
+    if (isPrompt) {
+      input = document.createElement("input");
+      input.type = "text";
+      input.className = "app-modal-input";
+      input.value = defaultValue;
+      body.append(input);
+    }
+    const actions = document.createElement("div");
+    actions.className = "app-modal-actions";
+    const cancelBtn = document.createElement("button");
+    cancelBtn.type = "button";
+    cancelBtn.className = "settings-btn";
+    cancelBtn.textContent = cancelText;
+    const okBtn = document.createElement("button");
+    okBtn.type = "submit";
+    okBtn.className = `settings-btn ${danger ? "settings-btn-danger" : "settings-btn-primary"}`;
+    okBtn.textContent = confirmText;
+    actions.append(cancelBtn, okBtn);
+    body.append(actions);
+    dialog.append(body);
+    document.body.append(dialog);
+
+    let settled = false;
+    const finish = (val) => {
+      if (settled) return;
+      settled = true;
+      if (dialog.open) dialog.close();
+      dialog.remove();
+      resolve(val);
+    };
+    cancelBtn.addEventListener("click", () => finish(isPrompt ? null : false));
+    dialog.addEventListener("cancel", (e) => { e.preventDefault(); finish(isPrompt ? null : false); });
+    dialog.addEventListener("click", (e) => { if (e.target === dialog) finish(isPrompt ? null : false); });
+    body.addEventListener("submit", (e) => {
+      e.preventDefault();
+      finish(isPrompt ? input.value : true);
+    });
+    dialog.showModal();
+    if (input) { input.focus(); input.select(); } else { dialog.focus(); }
+  });
+}
+
+function showConfirmDialog(message, { title = "确认操作", confirmText = "确认", danger = true } = {}) {
+  return showInAppModal({ title, message, confirmText, danger, isPrompt: false });
+}
+
+function showPromptDialog(message, defaultValue = "", { title = "重命名", confirmText = "保存" } = {}) {
+  return showInAppModal({ title, message, confirmText, danger: false, isPrompt: true, defaultValue });
+}
+
 function serviceFetch(path, { method = "GET", body, signal } = {}) {
   const headers = serviceAccessToken ? { Authorization: `Bearer ${serviceAccessToken}` } : {};
   if (serviceAccessToken && currentWorkingDirectory) {
@@ -662,7 +734,23 @@ function directoryChoice(path) {
   menuTrigger.setAttribute("aria-expanded", "false");
   menuTrigger.disabled = sendButton.disabled || path === currentWorkingDirectory;
   menuTrigger.addEventListener("click", () => openDirectoryMenu(path, menuTrigger));
-  row.append(button, menuTrigger);
+  const newChatBtn = document.createElement("button");
+  newChatBtn.type = "button";
+  newChatBtn.className = "project-new-chat";
+  newChatBtn.title = `在 ${directoryLabel(path)} 中新建会话`;
+  newChatBtn.setAttribute("aria-label", `在 ${directoryLabel(path)} 中新建会话`);
+  newChatBtn.disabled = sendButton.disabled;
+  newChatBtn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"/></svg>';
+  newChatBtn.addEventListener("click", (event) => {
+    event.stopPropagation();
+    closeDirectoryMenu();
+    if (path !== currentWorkingDirectory) {
+      requestDirectory(path);
+    } else {
+      newChatButton.click();
+    }
+  });
+  row.append(button, newChatBtn, menuTrigger);
   return row;
 }
 
@@ -709,6 +797,7 @@ function setWorkingDirectory(path, directories) {
   restoreHistorySelection();
   if (changed && isHistoryPaneOpen()) void loadRunHistory(true);
   savedDirectories = Array.isArray(directories) ? directories : [];
+  const hasActiveProject = Boolean(currentWorkingDirectory) && savedDirectories.includes(currentWorkingDirectory);
   const directoryName = directoryLabel(currentWorkingDirectory);
   if (workingDirectoryName) workingDirectoryName.textContent = directoryName;
   if (workingDirectoryButton) {
@@ -722,8 +811,9 @@ function setWorkingDirectory(path, directories) {
   workingDirectoryAnnouncement.textContent = currentWorkingDirectory
     ? `当前工作目录：${currentWorkingDirectory}`
     : "尚未收到工作目录信息";
-  sidebarProjectName.textContent = directoryName;
-  sidebarProjectName.title = currentWorkingDirectory || "当前工作目录";
+  sidebarProject.hidden = !hasActiveProject;
+  sidebarProjectName.textContent = hasActiveProject ? directoryName : "项目";
+  sidebarProjectName.title = hasActiveProject ? currentWorkingDirectory : "当前项目";
   renderSavedDirectoryLists();
   if (typeof syncOnboardingStatus === "function") syncOnboardingStatus();
   void checkSavedDirectories(savedDirectories);
@@ -1552,7 +1642,7 @@ function openThreadContextMenu(event, session) {
   renameBtn.textContent = "重命名会话";
   renameBtn.addEventListener("click", async () => {
     closeThreadContextMenu();
-    const nextTitle = window.prompt("请输入新的会话标题：", session.title || "");
+    const nextTitle = await showPromptDialog("请输入新的会话标题：", session.title || "", { title: "重命名会话" });
     if (nextTitle === null) return;
     try {
       await patchThreadMeta(session.thread_id, { title: nextTitle.trim() });
@@ -1596,11 +1686,14 @@ function compactThreadTitle(raw, maxLen = 22) {
 }
 
 function renderSidebarThread(session) {
-  const item = document.createElement("button");
-  item.type = "button";
+  const item = document.createElement("div");
   item.className = `thread-item${session.thread_id === threadId ? " active" : ""}`;
   item.dataset.threadId = session.thread_id;
-  item.title = `${session.title || "未命名会话"}（右键可重命名或置顶）`;
+
+  const mainBtn = document.createElement("button");
+  mainBtn.type = "button";
+  mainBtn.className = "thread-item-main";
+  mainBtn.title = `${session.title || "未命名会话"}（右键可重命名或置顶）`;
   const title = document.createElement("span");
   title.className = "thread-item-title";
   if (session.pinned) {
@@ -1616,12 +1709,53 @@ function renderSidebarThread(session) {
     running.textContent = "运行中";
     title.append(running);
   }
-  item.append(title);
-  item.addEventListener("click", () => recoverThread({
+  mainBtn.append(title);
+  mainBtn.addEventListener("click", () => recoverThread({
     thread_id: session.thread_id,
     instruction: session.title,
   }));
-  item.addEventListener("contextmenu", (event) => openThreadContextMenu(event, session));
+  mainBtn.addEventListener("contextmenu", (event) => openThreadContextMenu(event, session));
+
+  const actions = document.createElement("span");
+  actions.className = "thread-item-actions";
+
+  const pinBtn = document.createElement("button");
+  pinBtn.type = "button";
+  pinBtn.className = "thread-action-btn";
+  pinBtn.title = session.pinned ? "取消置顶" : "置顶会话";
+  pinBtn.setAttribute("aria-label", session.pinned ? "取消置顶" : "置顶会话");
+  pinBtn.setAttribute("aria-pressed", String(Boolean(session.pinned)));
+  pinBtn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>';
+  pinBtn.addEventListener("click", async (event) => {
+    event.stopPropagation();
+    try {
+      await patchThreadMeta(session.thread_id, { pinned: !session.pinned });
+    } catch (error) {
+      addNotice(error.message, true);
+    }
+  });
+
+  const delBtn = document.createElement("button");
+  delBtn.type = "button";
+  delBtn.className = "thread-action-btn danger";
+  delBtn.title = "删除会话";
+  delBtn.setAttribute("aria-label", "删除会话");
+  delBtn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>';
+  delBtn.addEventListener("click", async (event) => {
+    event.stopPropagation();
+    if (!(await showConfirmDialog("删除整个会话会清除 Checkpointer 记忆和关联运行记录，且无法恢复。继续吗？", { title: "删除会话", confirmText: "删除会话" }))) return;
+    try {
+      const response = await serviceFetch(historyPath(`/threads?thread_id=${encodeURIComponent(session.thread_id)}`), { method: "DELETE" });
+      if (!response.ok) throw await apiError(response, "删除会话失败");
+      if (threadId === session.thread_id) newChatButton.click();
+      await Promise.all([loadSidebarThreads(), isHistoryPaneOpen() ? loadThreadHistory(true) : Promise.resolve()]);
+    } catch (error) {
+      addNotice(error.message, true);
+    }
+  });
+
+  actions.append(pinBtn, delBtn);
+  item.append(mainBtn, actions);
   return item;
 }
 
@@ -1763,7 +1897,7 @@ function renderHistoryThread(session) {
   rename.className = "history-action";
   rename.textContent = "重命名";
   rename.addEventListener("click", async () => {
-    const nextTitle = window.prompt("请输入新的会话标题：", session.title || "");
+    const nextTitle = await showPromptDialog("请输入新的会话标题：", session.title || "", { title: "重命名会话" });
     if (nextTitle === null) return;
     try {
       await patchThreadMeta(session.thread_id, { title: nextTitle.trim() });
@@ -1777,7 +1911,7 @@ function renderHistoryThread(session) {
   remove.className = "history-action danger";
   remove.textContent = "删除会话";
   remove.addEventListener("click", async () => {
-    if (!window.confirm("删除整个会话会清除 Checkpointer 记忆和关联运行记录，且无法恢复。继续吗？")) return;
+    if (!(await showConfirmDialog("删除整个会话会清除 Checkpointer 记忆和关联运行记录，且无法恢复。继续吗？", { title: "删除会话", confirmText: "删除会话" }))) return;
     try {
       const response = await serviceFetch(historyPath(`/threads?thread_id=${encodeURIComponent(session.thread_id)}`), { method: "DELETE" });
       if (!response.ok) throw await apiError(response, "删除会话失败");
@@ -1953,7 +2087,7 @@ function renderHistoryRun(run) {
   deleteRun.className = "history-action danger";
   deleteRun.textContent = "删除此记录";
   deleteRun.addEventListener("click", async () => {
-    if (!window.confirm("删除这条运行记录？会话记忆会保留。")) return;
+    if (!(await showConfirmDialog("删除这条运行记录？会话记忆会保留。", { title: "删除运行记录", confirmText: "删除记录" }))) return;
     try {
       const response = await serviceFetch(historyPath(`/runs/${encodeURIComponent(run.run_id)}`), { method: "DELETE" });
       if (!response.ok) throw await apiError(response, "删除运行记录失败");
@@ -1968,7 +2102,7 @@ function renderHistoryRun(run) {
   deleteThread.className = "history-action danger";
   deleteThread.textContent = "删除整个会话";
   deleteThread.addEventListener("click", async () => {
-    if (!window.confirm("删除整个会话会清除该会话的 Checkpointer 记忆和所有关联运行记录，且无法恢复。继续吗？")) return;
+    if (!(await showConfirmDialog("删除整个会话会清除该会话的 Checkpointer 记忆和所有关联运行记录，且无法恢复。继续吗？", { title: "删除整个会话", confirmText: "删除会话" }))) return;
     try {
       const response = await serviceFetch(historyPath(`/threads?thread_id=${encodeURIComponent(run.thread_id)}`), { method: "DELETE" });
       if (!response.ok) throw await apiError(response, "删除会话失败");
@@ -2472,7 +2606,7 @@ async function recoverThread(run, scope = "current") {
 async function clearRunHistory() {
   if (historyLoading) return;
   const range = currentWorkingDirectory ? historyScope.selectedOptions[0].textContent : "全部";
-  if (!window.confirm(`清空「${range}」的运行记录？保存的会话记忆会保留。`)) return;
+  if (!(await showConfirmDialog(`清空「${range}」的运行记录？保存的会话记忆会保留。`, { title: "清空运行记录", confirmText: "清空记录" }))) return;
   try {
     const response = await serviceFetch(historyPath("/runs"), { method: "DELETE" });
     if (!response.ok) throw await apiError(response, "清空运行记录失败");
@@ -2596,7 +2730,7 @@ function setBusy(busy) {
   // 任务运行期间锁定目录和会话入口，避免同一轮任务跨工作区。
   if (workingDirectoryButton) workingDirectoryButton.disabled = busy;
   sidebarChooseDirectory.disabled = busy;
-  document.querySelectorAll(".saved-directory, .directory-menu-trigger, .thread-item").forEach((item) => { item.disabled = busy; });
+  document.querySelectorAll(".saved-directory, .directory-menu-trigger, .thread-item-main, .project-new-chat").forEach((item) => { item.disabled = busy; });
   pauseButton.classList.toggle("hidden", !busy);
   cancelButton.classList.toggle("hidden", !busy);
   sendButton.classList.toggle("hidden", busy);
@@ -4249,12 +4383,24 @@ $("#addDirectoryChoice").addEventListener("click", () => {
   requestDirectory();
 });
 $("#closeDirectoryDialog").addEventListener("click", () => directoryDialog.close());
-sidebarDirectoryCollapse.addEventListener("click", () => {
+sidebarProjectNewChatButton?.addEventListener("click", (event) => {
+  event.stopPropagation();
+  newChatButton.click();
+});
+function toggleSidebarProjectCollapsed() {
   const collapsed = sidebarProject.dataset.collapsed !== "true";
   sidebarProject.dataset.collapsed = String(collapsed);
   sidebarDirectoryCollapse.setAttribute("aria-expanded", String(!collapsed));
   sidebarDirectoryCollapse.setAttribute("aria-label", collapsed ? "展开工作目录会话" : "收起工作目录会话");
   sidebarDirectoryCollapse.title = collapsed ? "展开会话列表" : "收起会话列表";
+}
+sidebarProjectRow?.addEventListener("click", (event) => {
+  if (event.target.closest?.("#sidebarProjectNewChatButton")) return;
+  toggleSidebarProjectCollapsed();
+});
+sidebarDirectoryCollapse.addEventListener("click", (event) => {
+  event.stopPropagation();
+  toggleSidebarProjectCollapsed();
 });
 sidebarThreadExpandButton?.addEventListener("click", () => {
   if (sidebarHasMoreThreads) {
@@ -4433,8 +4579,8 @@ async function activateModelPaneSlot(entry, modelId) {
         base_url: saved?.base_url ?? entry.base_url ?? "",
       },
     });
-    const switchData = await switchResp.json();
-    if (!switchResp.ok) throw new Error(switchData.detail || "切换模型失败");
+    const switchData = await switchResp.json().catch(() => ({}));
+    if (!switchResp.ok) throw new Error(switchData.detail || `切换模型失败（HTTP ${switchResp.status}）`);
     modelPaneActiveInfo = {
       provider: switchData.provider,
       model: switchData.model,
@@ -4949,12 +5095,19 @@ async function loadServiceSettingsPane() {
     if (serviceRuntimeDetails) {
       if (state?.configPath || state?.logPath) {
         serviceRuntimeDetails.hidden = false;
-        serviceRuntimeDetails.textContent = `配置文件：${state.configPath || "-"}\n启动日志：${state.logPath || "-"}`;
+        if (serviceConfigPathText) {
+          serviceConfigPathText.textContent = state.configPath || "-";
+          serviceConfigPathText.title = state.configPath || "";
+        }
+        if (serviceLogPathText) {
+          serviceLogPathText.textContent = state.logPath || "-";
+          serviceLogPathText.title = state.logPath || "";
+        }
       } else {
         serviceRuntimeDetails.hidden = true;
       }
     }
-    setServicePaneStatus("saved", `当前已连接：${state?.currentOrigin || serviceOrigin}`);
+    setServicePaneStatus("saved", `已连接 · ${state?.currentOrigin || serviceOrigin}`);
   } catch (error) {
     setServicePaneStatus("error", `读取服务状态失败：${error.message || error}`);
   }
@@ -5016,6 +5169,27 @@ serviceToggleLogButton?.addEventListener("click", async () => {
   } finally {
     serviceToggleLogButton.disabled = !servicePaneHasNative;
   }
+});
+
+async function copyServicePath(textEl, buttonEl) {
+  const value = String(textEl?.textContent || "").trim();
+  if (!value || value === "-") return;
+  try {
+    await navigator.clipboard.writeText(value);
+    const prev = buttonEl.textContent;
+    buttonEl.textContent = "已复制";
+    setTimeout(() => { buttonEl.textContent = prev; }, 1400);
+  } catch {
+    setServicePaneStatus("error", "复制路径失败，请手动选中复制。");
+  }
+}
+
+serviceCopyConfigPathButton?.addEventListener("click", () => {
+  void copyServicePath(serviceConfigPathText, serviceCopyConfigPathButton);
+});
+
+serviceCopyLogPathButton?.addEventListener("click", () => {
+  void copyServicePath(serviceLogPathText, serviceCopyLogPathButton);
 });
 
 serviceBackgroundSchedulerToggle?.addEventListener("change", async () => {
@@ -6310,7 +6484,7 @@ createBackupButton?.addEventListener("click", async () => {
 });
 cleanupRunsButton?.addEventListener("click", async () => {
   const days = Number(cleanupDaysInput?.value || 30);
-  if (!window.confirm(`确定清理 ${days} 天前已结束的运行记录吗？此操作无法恢复。`)) return;
+  if (!(await showConfirmDialog(`确定清理 ${days} 天前已结束的运行记录吗？此操作无法恢复。`, { title: "清理历史运行记录", confirmText: "执行清理" }))) return;
   cleanupRunsButton.disabled = true;
   try {
     const resp = await serviceFetch("/data/cleanup", { method: "POST", body: { days } });
@@ -6991,8 +7165,8 @@ async function switchModelPreset(presetId) {
       method: "POST",
       body: { preset_id: presetId },
     });
-    const data = await resp.json();
-    if (!resp.ok) throw new Error(data.detail || "切换失败");
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) throw new Error(data.detail || `切换失败（HTTP ${resp.status}）`);
     await loadModelPresets();
     addNotice(`已切换模型：${data.model}（${data.provider}）`);
   } catch (err) {

@@ -313,3 +313,40 @@ def test_delete_model_provider_clears_config_presets_and_secrets(isolated_model_
     assert qwen["configured"] is False
     assert qwen["models"] == []
     assert qwen["has_api_key"] is False
+
+
+def test_switch_model_missing_key_and_delete_active_provider_do_not_500(isolated_model_env, monkeypatch):
+    client = isolated_model_env["client"]
+    secrets = isolated_model_env["secrets"]
+
+    # 仅保存模型槽但未配置 API Key 时，切换应返回 422 提示而非 500
+    saved = client.post(
+        "/model/providers/mimo",
+        json={"base_url": "https://token-plan-cn.xiaomimimo.com/v1", "models": ["mimo-v2.6-flash"]},
+    )
+    assert saved.status_code == 200
+    monkeypatch.delenv("LLM_API_KEY", raising=False)
+    missing = client.post("/model/switch", json={"preset_id": "mimo_1"})
+    assert missing.status_code == 422
+    assert "API Key" in missing.json()["detail"]
+
+    # reload_agent 抛出异常时，switch_model 应返回 422 而非未处理 500
+    def failing_reload():
+        raise RuntimeError("Missing credentials")
+
+    monkeypatch.setattr(server_mod, "reload_agent", failing_reload)
+    client.post(
+        "/model/providers/mimo",
+        json={"api_key": "sk-mimo-valid", "models": ["mimo-v2.6-flash"]},
+    )
+    failed_switch = client.post("/model/switch", json={"preset_id": "mimo_1"})
+    assert failed_switch.status_code == 422
+    assert "切换模型失败" in failed_switch.json()["detail"]
+
+    # 删除当前激活厂商时，即使 reload_agent 失败也不应 500
+    secrets["LLM_API_KEY"] = "sk-active"
+    monkeypatch.setattr(config_mod, "reload_model_config", lambda: config_mod.MODEL)
+    deleted_active = client.delete("/model/providers/deepseek")
+    assert deleted_active.status_code == 200
+    assert deleted_active.json() == {"removed": "deepseek", "ok": True}
+    assert "LLM_API_KEY" not in secrets

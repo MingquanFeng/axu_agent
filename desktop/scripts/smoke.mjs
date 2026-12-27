@@ -96,7 +96,7 @@ window.WebSocket = MockWS;
 def handle_route(route):
     url = urllib.parse.urlparse(route.request.url)
     p = url.path
-    if p.startswith(("/threads", "/artifacts", "/previews", "/runs/active", "/dev-tasks", "/repair/recover", "/metrics")):
+    if p.startswith(("/threads", "/artifacts", "/previews", "/runs/active", "/dev-tasks", "/repair/recover", "/metrics", "/memories", "/workspaces/rules", "/skills", "/mcp", "/settings/runtime", "/data/usage")):
         if p == "/dev-tasks":
             body = {"items": [{"task_id": "task-smoke", "title": "冒烟任务", "status": "verified", "plan_version": 1, "scope_version": 1}]}
         elif p == "/dev-tasks/task-smoke/report":
@@ -115,6 +115,23 @@ def handle_route(route):
             assert isinstance(payload, dict), f"POST /sync body must be JSON object, got {type(payload)}"
             assert payload.get("delivery_mode") == "branch"
             body = {"ok": True, "delivery_mode": "branch", "branch_name": payload.get("branch_name"), "commit_sha": "abc1234", "changelog": "mock changelog"}
+        elif p == "/workspaces/rules":
+            body = {"blocked_paths": ["secrets"], "read_only_paths": ["vendor"], "instructions": "smoke rule"}
+        elif p == "/skills":
+            body = []
+        elif p == "/mcp/servers":
+            body = []
+        elif p == "/mcp/secrets":
+            body = {"names": []}
+        elif p == "/settings/runtime":
+            body = {
+                "max_model_calls": 40, "max_run_tokens": 0, "max_run_cost_usd": 0,
+                "max_run_duration_seconds": 0, "context_input_budget": 18000,
+                "recent_history_budget": 8000, "summary_max_chars": 1800,
+                "available_tool_groups": ["office", "web", "notify"], "disabled_tool_groups": [],
+            }
+        elif p == "/data/usage":
+            body = {"data_dir": "/tmp/axu-smoke", "files": ["runtime.sqlite3"], "total_bytes": 1048576}
         else:
             if p == "/threads":
                 qs = urllib.parse.parse_qs(url.query)
@@ -214,6 +231,29 @@ try:
         page.wait_for_timeout(150)
         status_text = page.locator("#taskReportStatus").inner_text()
         assert "feat/smoke-branch" in status_text and "abc1234" in status_text, f"unexpected status: {status_text}"
+        page.locator("#closeTaskReportDialog").click()
+
+        # 验证统一设置中心：左侧分组导航切换 7 个内置 Tab、无水平溢出、主题切换正常
+        page.locator("#sidebarSettingsButton").click()
+        page.wait_for_selector("#settingsDialog.axu-modal-open[open]", timeout=3000)
+        for tab_id, pane_name in [
+            ("#openGeneralSettingsButton", "general"),
+            ("#openMemorySettingsButton", "memory"),
+            ("#openWorkspaceRulesButton", "workspace"),
+            ("#openSkillsSettingsButton", "skills"),
+            ("#openMcpSettingsButton", "mcp"),
+            ("#openAgentSettingsButton", "agent"),
+            ("#openDataSettingsButton", "data"),
+        ]:
+            page.locator(tab_id).click()
+            page.wait_for_selector(f'[data-settings-pane="{pane_name}"]:not([hidden])', timeout=2000)
+            assert page.locator(tab_id).get_attribute("aria-selected") == "true", f"{tab_id} should be selected"
+        page.wait_for_function('() => (document.querySelector("#dataUsageSummary")?.innerText || "").includes("1.00 MB")', timeout=3000)
+        page.locator("#openGeneralSettingsButton").click()
+        page.select_option("#themeSelect", "dark")
+        assert page.evaluate("document.documentElement.dataset.theme") == "dark"
+        page.select_option("#themeSelect", "light")
+        page.locator("#closeSettingsDialog").click()
         browser.close()
 finally:
     httpd.shutdown()

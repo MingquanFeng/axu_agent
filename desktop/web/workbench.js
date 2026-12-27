@@ -450,6 +450,11 @@ function applyTheme(theme) {
   document.documentElement.dataset.theme = selected;
   themeSelect.value = selected;
   document.querySelector('meta[name="theme-color"]').content = selected === "dark" ? "#111a28" : "#f3f5f8";
+  if (window.parent !== window) {
+    try {
+      window.parent.postMessage({ type: "automation-agent.theme-changed", theme: selected }, window.location.origin);
+    } catch { /* 忽略跨域通知异常。 */ }
+  }
 }
 try { applyTheme(localStorage.getItem("axu-theme")); } catch { applyTheme("light"); }
 
@@ -4221,6 +4226,39 @@ historyDialog.addEventListener("close", () => {
   });
 });
 
+let activeSettingsTab = "general";
+
+function collapseSettingsTransientForms() {
+  resetMemoryForm();
+  if (skillForm) skillForm.hidden = true;
+  if (skillInstallForm) skillInstallForm.hidden = true;
+  if (mcpForm) mcpForm.hidden = true;
+  if (mcpSecretForm) mcpSecretForm.hidden = true;
+}
+
+function activateSettingsTab(tabName, { load = true } = {}) {
+  const target = tabName || "general";
+  activeSettingsTab = target;
+  collapseSettingsTransientForms();
+  settingsDialog.querySelectorAll("[data-settings-tab]").forEach((btn) => {
+    const selected = btn.dataset.settingsTab === target;
+    btn.setAttribute("aria-selected", String(selected));
+  });
+  settingsDialog.querySelectorAll("[data-settings-pane]").forEach((pane) => {
+    pane.hidden = pane.dataset.settingsPane !== target;
+  });
+  if (!load) return;
+  if (target === "memory") void loadMemories();
+  else if (target === "workspace") void loadWorkspaceRules();
+  else if (target === "skills") void loadSkills();
+  else if (target === "mcp") {
+    syncMcpTransportFields();
+    void loadMcpServers();
+    void loadMcpSecrets();
+  } else if (target === "agent") void loadAgentSettings();
+  else if (target === "data") void loadDataUsage();
+}
+
 sidebarSettingsButton.addEventListener("click", () => {
   document.querySelectorAll(".nav-item").forEach((item) => {
     const active = item === sidebarSettingsButton;
@@ -4230,13 +4268,26 @@ sidebarSettingsButton.addEventListener("click", () => {
   });
   document.querySelector("main.chat-app").dataset.railOpen = "false";
   openModalDialog(settingsDialog);
+  activateSettingsTab(activeSettingsTab, { load: true });
 });
 
 settingsDialog.addEventListener("close", () => {
+  collapseSettingsTransientForms();
   sidebarSettingsButton.classList.remove("active");
   sidebarSettingsButton.removeAttribute("aria-current");
 });
 closeSettingsDialogButton.addEventListener("click", () => settingsDialog.close());
+settingsDialog.querySelectorAll("[data-settings-tab]").forEach((tabBtn) => {
+  tabBtn.addEventListener("click", () => {
+    activateSettingsTab(tabBtn.dataset.settingsTab, { load: true });
+  });
+});
+settingsDialog.querySelectorAll("[data-trigger-click]").forEach((triggerBtn) => {
+  triggerBtn.addEventListener("click", () => {
+    const targetId = triggerBtn.dataset.triggerClick;
+    if (targetId) document.getElementById(targetId)?.click();
+  });
+});
 themeSelect.addEventListener("change", () => {
   applyTheme(themeSelect.value);
   try { localStorage.setItem("axu-theme", themeSelect.value); } catch { /* 本轮仍保留所选主题。 */ }
@@ -4323,11 +4374,6 @@ function switchModalDialog(fromDialog, toDialog) {
   openModalDialog(toDialog);
 }
 
-openMemorySettingsButton.addEventListener("click", () => {
-  resetMemoryForm();
-  switchModalDialog(settingsDialog, memoryDialog);
-  void loadMemories();
-});
 async function loadWorkspaceRules() {
   workspaceRulesStatus.textContent = "加载中…";
   workspaceRulesPath.textContent = currentWorkingDirectory ? `当前工作目录：${currentWorkingDirectory}` : "当前工作目录";
@@ -4343,11 +4389,7 @@ async function loadWorkspaceRules() {
     workspaceRulesStatus.textContent = err instanceof Error ? err.message : "加载工作区规则失败";
   }
 }
-openWorkspaceRulesButton.addEventListener("click", () => {
-  switchModalDialog(settingsDialog, workspaceRulesDialog);
-  void loadWorkspaceRules();
-});
-closeWorkspaceRulesDialogButton.addEventListener("click", () => workspaceRulesDialog.close());
+closeWorkspaceRulesDialogButton?.addEventListener("click", () => workspaceRulesDialog?.close());
 workspaceRulesForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   const splitLines = (text) => text.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
@@ -4476,13 +4518,7 @@ async function loadSkills() {
   }
 }
 
-openSkillsSettingsButton.addEventListener("click", () => {
-  skillForm.hidden = true;
-  skillInstallForm.hidden = true;
-  switchModalDialog(settingsDialog, skillsDialog);
-  void loadSkills();
-});
-closeSkillsDialogButton.addEventListener("click", () => skillsDialog.close());
+closeSkillsDialogButton?.addEventListener("click", () => skillsDialog?.close());
 installSkillButton.addEventListener("click", () => {
   skillForm.hidden = true;
   skillInstallForm.reset();
@@ -4697,15 +4733,7 @@ async function loadMcpSecrets() {
   } catch { /* 忽略 Keychain 列表读取异常，不阻塞服务管理。 */ }
 }
 
-openMcpSettingsButton.addEventListener("click", () => {
-  mcpForm.hidden = true;
-  mcpSecretForm.hidden = true;
-  syncMcpTransportFields();
-  switchModalDialog(settingsDialog, mcpDialog);
-  void loadMcpServers();
-  void loadMcpSecrets();
-});
-closeMcpDialogButton.addEventListener("click", () => mcpDialog.close());
+closeMcpDialogButton?.addEventListener("click", () => mcpDialog?.close());
 newMcpSecretButton.addEventListener("click", () => {
   mcpSecretForm.hidden = !mcpSecretForm.hidden;
   if (!mcpSecretForm.hidden) {
@@ -5338,9 +5366,7 @@ async function loadAgentSettings() {
     const disabled = new Set(data.disabled_tool_groups || []);
     cfgToolGroups.replaceChildren(...(data.available_tool_groups || []).map((group) => {
       const label = document.createElement("label");
-      label.style.display = "inline-flex";
-      label.style.alignItems = "center";
-      label.style.gap = "4px";
+      label.className = "settings-checkbox-row";
       const cb = document.createElement("input");
       cb.type = "checkbox";
       cb.value = group;
@@ -5354,10 +5380,6 @@ async function loadAgentSettings() {
   }
 }
 
-openAgentSettingsButton?.addEventListener("click", () => {
-  switchModalDialog(settingsDialog, agentSettingsDialog);
-  void loadAgentSettings();
-});
 closeAgentSettingsDialog?.addEventListener("click", () => agentSettingsDialog?.close());
 agentSettingsForm?.addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -5453,10 +5475,6 @@ async function loadDataUsage() {
   }
 }
 
-openDataSettingsButton?.addEventListener("click", () => {
-  switchModalDialog(settingsDialog, dataSettingsDialog);
-  void loadDataUsage();
-});
 closeDataSettingsDialog?.addEventListener("click", () => dataSettingsDialog?.close());
 createBackupButton?.addEventListener("click", async () => {
   createBackupButton.disabled = true;
@@ -5490,8 +5508,8 @@ cleanupRunsButton?.addEventListener("click", async () => {
     cleanupRunsButton.disabled = false;
   }
 });
-closeMemoryDialogButton.addEventListener("click", () => memoryDialog.close());
-memoryDialog.addEventListener("close", resetMemoryForm);
+closeMemoryDialogButton?.addEventListener("click", () => memoryDialog?.close());
+memoryDialog?.addEventListener("close", resetMemoryForm);
 memoryScope.addEventListener("change", () => {
   resetMemoryForm();
   void loadMemories();

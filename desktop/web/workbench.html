@@ -40,9 +40,6 @@
         <button class="nav-item" id="sidebarTasksButton" type="button" aria-label="定时任务" title="定时任务">
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="m8 5 1-2M16 5l-1-2M8 12l2 2 5-5"/></svg><span>定时任务</span>
         </button>
-        <button class="nav-item" type="button" id="sidebarSettingsButton" aria-label="设置" title="设置">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="m19.4 15 .1.1 1.1.9-1.2 2.1-1.4-.5a7.8 7.8 0 0 1-1.6.9l-.3 1.5h-2.4l-.3-1.5a7.8 7.8 0 0 1-1.6-.9l-1.4.5-1.2-2.1 1.1-.9a7 7 0 0 1 0-1.8l-1.1-.9 1.2-2.1 1.4.5a7.8 7.8 0 0 1 1.6-.9l.3-1.5h2.4l.3 1.5a7.8 7.8 0 0 1 1.6.9l1.4-.5 1.2 2.1-1.1.9a7 7 0 0 1 0 1.8Z" transform="translate(-1 -1)"/></svg><span>设置</span>
-        </button>
       </nav>
       <section class="thread-rail" aria-labelledby="sidebarThreadTitle">
         <div class="thread-rail-head">
@@ -64,13 +61,18 @@
           <div class="saved-directories" id="sidebarSavedDirectories"></div>
         </div>
       </section>
-      <div class="sidebar-bottom" id="sidebarConnection" data-state="connecting" role="status">
-        <div class="connection-summary-head">
-          <span class="connection-dot" aria-hidden="true"></span>
-          <strong id="sidebarConnectionText">正在连接</strong>
-          <button class="sidebar-retry" id="sidebarRetryButton" type="button" hidden>重试</button>
+      <div class="sidebar-footer">
+        <div class="sidebar-bottom" id="sidebarConnection" data-state="connecting" role="status">
+          <div class="connection-summary-head">
+            <span class="connection-dot" aria-hidden="true"></span>
+            <strong id="sidebarConnectionText">正在连接</strong>
+            <button class="sidebar-retry" id="sidebarRetryButton" type="button" hidden>重试</button>
+          </div>
+          <span class="connection-url" id="sidebarConnectionUrl">等待服务地址</span>
         </div>
-        <span class="connection-url" id="sidebarConnectionUrl">等待服务地址</span>
+        <button class="nav-item" type="button" id="sidebarSettingsButton" aria-label="设置" title="设置">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg><span>设置</span>
+        </button>
       </div>
     </aside>
 
@@ -90,7 +92,7 @@
           <div class="welcome" id="welcome">
             <img class="welcome-mark" src="./assets/automation-agent-logo.png" alt="" aria-hidden="true">
             <div class="welcome-copy">
-              <h2>你好，我是阿序 <span aria-hidden="true">✦</span></h2>
+              <h2>你好，我是阿序</h2>
             </div>
           </div>
         </div>
@@ -165,7 +167,7 @@
     <aside class="assistant-rail" id="assistantRail" aria-label="交付与文件">
       <div class="assistant-rail-drawer-head">
         <span>交付与文件</span>
-        <div style="display:flex;align-items:center;gap:6px;">
+        <div class="rail-head-actions">
           <span class="task-state-badge" id="taskStateBadge">空闲中</span>
           <button type="button" class="rail-drawer-close" id="railCloseButton" aria-label="收起侧栏">×</button>
         </div>
@@ -174,7 +176,7 @@
       <section class="rail-card engineering-verify-card" id="engineeringVerifyCard" aria-labelledby="engineeringVerifyHeading">
         <div class="rail-card-head">
           <h2 id="engineeringVerifyHeading">工程验收</h2>
-          <div style="display:flex;align-items:center;gap:6px;">
+          <div class="rail-head-actions">
             <button type="button" class="engineering-btn" id="openTaskReportButton">交付报告</button>
             <span class="engineering-check-badge" id="engineeringCheckBadge" data-state="idle">未检查</span>
           </div>
@@ -234,370 +236,586 @@
       <span>移除项目</span>
     </button>
   </div>
-  <dialog class="settings-dialog" id="settingsDialog" aria-labelledby="settingsTitle">
-    <section class="settings-panel">
-      <header class="settings-panel-head">
-        <div>
+  <dialog class="settings-dialog settings-hub-dialog" id="settingsDialog" aria-labelledby="settingsTitle">
+    <section class="settings-hub">
+      <aside class="settings-nav" aria-label="设置分类">
+        <div class="settings-nav-head">
           <h2 id="settingsTitle">设置</h2>
-          <p>管理模型凭证和本机 Agent 服务。</p>
         </div>
-        <button class="settings-close" id="closeSettingsDialog" type="button" aria-label="关闭设置">×</button>
-      </header>
-      <div class="settings-option">
-        <span class="settings-option-icon" aria-hidden="true">✦</span>
-        <div class="settings-option-copy">
-          <strong>配置模型</strong>
-          <span>设置供应商、模型、Base URL 和 API Key，并测试连接。</span>
-        </div>
-        <button id="openModelSettingsButton" type="button">配置模型</button>
-      </div>
-      <div class="settings-option">
-        <span class="settings-option-icon" aria-hidden="true">◐</span>
-        <div class="settings-option-copy">
-          <strong>界面主题</strong>
-          <span>选择浅色或深色；设置仅保存在本机。</span>
-        </div>
-        <select id="themeSelect" aria-label="界面主题"><option value="light">浅色</option><option value="dark">深色</option></select>
-      </div>
-      <div class="settings-option">
-        <span class="settings-option-icon" aria-hidden="true">⌘</span>
-        <div class="settings-option-copy">
-          <strong>服务设置</strong>
-          <span>查看本机地址和服务日志。</span>
-        </div>
-        <button id="openServiceSettingsButton" type="button">管理服务</button>
-      </div>
-      <div class="settings-option">
-        <span class="settings-option-icon" aria-hidden="true">◇</span>
-        <div class="settings-option-copy">
-          <strong>长期记忆</strong>
-          <span>查看、修改或删除你明确要求跨会话保存的偏好和事实。</span>
-        </div>
-        <button id="openMemorySettingsButton" type="button">管理记忆</button>
-      </div>
-      <div class="settings-option">
-        <span class="settings-option-icon" aria-hidden="true">▤</span>
-        <div class="settings-option-copy">
-          <strong>工作区规则</strong>
-          <span>配置当前目录的禁止访问路径、只读路径与项目说明。</span>
-        </div>
-        <button id="openWorkspaceRulesButton" type="button">管理规则</button>
-      </div>
-      <div class="settings-option">
-        <span class="settings-option-icon" aria-hidden="true">❖</span>
-        <div class="settings-option-copy">
-          <strong>Skills 技能</strong>
-          <span>管理内置、用户与工作区自定义 SKILL.md 技能的启停与创建。</span>
-        </div>
-        <button id="openSkillsSettingsButton" type="button">管理技能</button>
-      </div>
-      <div class="settings-option">
-        <span class="settings-option-icon" aria-hidden="true">⇄</span>
-        <div class="settings-option-copy">
-          <strong>MCP 服务</strong>
-          <span>配置、启停与探测外部 Streamable HTTP / Stdio MCP Server。</span>
-        </div>
-        <button id="openMcpSettingsButton" type="button">管理 MCP</button>
-      </div>
-      <div class="settings-option">
-        <span class="settings-option-icon" aria-hidden="true">◷</span>
-        <div class="settings-option-copy">
-          <strong>运行历史</strong>
-          <span>查看历史会话、任务状态和执行结果。</span>
-        </div>
-        <button id="openHistorySettingsButton" type="button">查看历史</button>
-      </div>
-      <div class="settings-option">
-        <span class="settings-option-icon" aria-hidden="true">⚙</span>
-        <div class="settings-option-copy">
-          <strong>Agent 与工具设置</strong>
-          <span>调整预算、上下文阈值及按工具组启停（保存即热生效）。</span>
-        </div>
-        <button id="openAgentSettingsButton" type="button">配置参数</button>
-      </div>
-      <div class="settings-option">
-        <span class="settings-option-icon" aria-hidden="true">▤</span>
-        <div class="settings-option-copy">
-          <strong>数据备份与清理</strong>
-          <span>查看数据目录占用、一键在线备份或清理旧运行记录。</span>
-        </div>
-        <button id="openDataSettingsButton" type="button">管理数据</button>
-      </div>
-      <p class="settings-panel-foot">当前连接地址显示在左侧栏底部。API Key 保存在本机配置文件中。</p>
-    </section>
-  </dialog>
+        <div class="settings-nav-scroll" role="tablist" aria-orientation="vertical">
+          <div class="settings-nav-group">
+            <div class="settings-nav-label">常规与外观</div>
+            <button class="settings-nav-item" id="openGeneralSettingsButton" type="button" role="tab" aria-selected="true" data-settings-tab="general">
+              <svg class="settings-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg>
+              <span>外观与常规</span>
+            </button>
+            <button class="settings-nav-item settings-nav-external" id="openModelSettingsButton" type="button">
+              <svg class="settings-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3m6-3v3M9 20v3m6-3v3M20 9h3m-3 6h3M1 9h3m-3 6h3"/></svg>
+              <span>配置模型</span>
+              <svg class="settings-nav-ext-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg>
+            </button>
+            <button class="settings-nav-item settings-nav-external" id="openServiceSettingsButton" type="button">
+              <svg class="settings-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="3" width="20" height="7" rx="2"/><rect x="2" y="14" width="20" height="7" rx="2"/><path d="M6 6.5h.01M6 17.5h.01"/></svg>
+              <span>服务设置</span>
+              <svg class="settings-nav-ext-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg>
+            </button>
+          </div>
 
-  <dialog class="memory-dialog" id="agentSettingsDialog" aria-labelledby="agentSettingsTitle">
-    <section class="memory-panel settings-panel">
-      <header class="settings-panel-head">
-        <div>
-          <h2 id="agentSettingsTitle">Agent、上下文与工具设置</h2>
-          <p>保存后写入本机 .env 并立即热重载，无需重启应用。</p>
-        </div>
-        <button class="settings-close" id="closeAgentSettingsDialog" type="button" aria-label="关闭">×</button>
-      </header>
-      <div class="memory-status" id="agentSettingsStatus" role="status" aria-live="polite"></div>
-      <form id="agentSettingsForm" class="runtime-settings-form">
-        <label>最大模型调用次数（MAX_MODEL_CALLS）<input id="cfgMaxModelCalls" type="number" min="1" max="500" required></label>
-        <label>单轮 Token 硬预算（MAX_RUN_TOKENS，0 不限）<input id="cfgMaxRunTokens" type="number" min="0" max="10000000" required></label>
-        <label>单轮费用上限 USD（MAX_RUN_COST_USD，0 不限）<input id="cfgMaxRunCostUsd" type="number" min="0" step="0.01" required></label>
-        <label>单轮时长上限秒（MAX_RUN_DURATION_SECONDS，0 不限）<input id="cfgMaxRunDuration" type="number" min="0" max="86400" required></label>
-        <label>上下文输入预算（CONTEXT_INPUT_BUDGET）<input id="cfgContextBudget" type="number" min="2000" max="200000" required></label>
-        <label>最近历史保留预算（RECENT_HISTORY_BUDGET）<input id="cfgRecentBudget" type="number" min="1000" max="100000" required></label>
-        <label>历史摘要最大字符数（SUMMARY_MAX_CHARS）<input id="cfgSummaryChars" type="number" min="200" max="20000" required></label>
-        <fieldset style="border:1px solid var(--line);border-radius:10px;padding:10px;">
-          <legend style="font-size:12px;color:var(--muted);">启用工具组（取消勾选即禁用，只收窄不越权）</legend>
-          <div id="cfgToolGroups" style="display:flex;flex-wrap:wrap;gap:10px;font-size:12px;"></div>
-        </fieldset>
-        <fieldset style="border:1px solid var(--line);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:8px;">
-          <legend style="font-size:12px;color:var(--muted);">工具向量混合检索（可选，兼容 Ollama / OpenAI /embeddings）</legend>
-          <label style="flex-direction:column;align-items:stretch;gap:4px;">Embedding 模型（TOOL_EMBEDDING_MODEL，留空即纯 BM25）<input id="cfgToolEmbedModel" type="text" placeholder="如 bge-m3"></label>
-          <label style="flex-direction:column;align-items:stretch;gap:4px;">接口地址（TOOL_EMBEDDING_BASE_URL）<input id="cfgToolEmbedBaseUrl" type="text" placeholder="如 http://127.0.0.1:11434/v1"></label>
-          <label style="flex-direction:column;align-items:stretch;gap:4px;">API Key（TOOL_EMBEDDING_API_KEY，本地 Ollama 可留空）<input id="cfgToolEmbedApiKey" type="password" placeholder="未设置（留空不覆盖已保存 Key）"></label>
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-            <span id="cfgToolEmbedStatus" style="font-size:12px;color:var(--muted);"></span>
-            <button type="button" id="btnTestToolEmbed" class="history-action">测试 Embedding 连通</button>
+          <div class="settings-nav-group">
+            <div class="settings-nav-label">工作区与能力</div>
+            <button class="settings-nav-item" id="openMemorySettingsButton" type="button" role="tab" aria-selected="false" data-settings-tab="memory">
+              <svg class="settings-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
+              <span>长期记忆</span>
+            </button>
+            <button class="settings-nav-item" id="openWorkspaceRulesButton" type="button" role="tab" aria-selected="false" data-settings-tab="workspace">
+              <svg class="settings-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+              <span>工作区规则</span>
+            </button>
+            <button class="settings-nav-item" id="openSkillsSettingsButton" type="button" role="tab" aria-selected="false" data-settings-tab="skills">
+              <svg class="settings-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+              <span>Skills 技能</span>
+            </button>
+            <button class="settings-nav-item" id="openMcpSettingsButton" type="button" role="tab" aria-selected="false" data-settings-tab="mcp">
+              <svg class="settings-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></svg>
+              <span>MCP 服务</span>
+            </button>
           </div>
-        </fieldset>
-        <fieldset style="border:1px solid var(--line);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:6px;">
-          <legend style="font-size:12px;color:var(--muted);">模型单价表（MODEL_PRICING_JSON，单位：美元 / 百万 token，留空则显示未配价格）</legend>
-          <textarea id="cfgModelPricingJson" rows="3" placeholder='{"provider/model": {"input_per_1m": 0.1, "output_per_1m": 0.4}}' style="width:100%;font-family:ui-monospace,monospace;font-size:11px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;resize:vertical;"></textarea>
-        </fieldset>
-        <fieldset style="border:1px solid var(--line);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:8px;">
-          <legend style="font-size:12px;color:var(--muted);">通知推送（notify 工具渠道与 Webhook）</legend>
-          <label style="display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:12px;">
-            <span>推送渠道</span>
-            <select id="cfgNotifyChannel" style="min-width:170px;padding:5px 8px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink);">
-              <option value="terminal">仅终端输出</option>
-              <option value="desktop">桌面系统通知</option>
-              <option value="webhook">Webhook 群机器人</option>
-              <option value="all">桌面通知 + Webhook</option>
-            </select>
-          </label>
-          <label style="display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:12px;">
-            <span>Webhook 格式</span>
-            <select id="cfgNotifyWebhookFormat" style="min-width:170px;padding:5px 8px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink);">
-              <option value="feishu">飞书（Feishu）</option>
-              <option value="dingtalk">钉钉（DingTalk）</option>
-              <option value="wecom">企业微信（WeCom）</option>
-              <option value="slack">Slack / 通用</option>
-            </select>
-          </label>
-          <label style="display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:12px;">
-            <span>Webhook 地址</span>
-            <input id="cfgNotifyWebhook" type="url" placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/..." style="flex:1;min-width:0;padding:5px 8px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink);">
-          </label>
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-            <span id="cfgNotifyStatus" style="font-size:12px;color:var(--muted);"></span>
-            <button type="button" id="btnTestNotify" class="history-action">发送测试通知</button>
-          </div>
-        </fieldset>
-        <div style="display:flex;justify-content:flex-end;gap:8px;">
-          <button type="submit" class="history-action">保存并热生效</button>
-        </div>
-      </form>
-    </section>
-  </dialog>
 
-  <dialog class="memory-dialog" id="dataSettingsDialog" aria-labelledby="dataSettingsTitle">
-    <section class="memory-panel settings-panel">
-      <header class="settings-panel-head">
-        <div>
-          <h2 id="dataSettingsTitle">数据备份与清理</h2>
-          <p>查看本地数据库占用、一键在线备份及清理历史运行记录。</p>
+          <div class="settings-nav-group">
+            <div class="settings-nav-label">运行与数据</div>
+            <button class="settings-nav-item" id="openAgentSettingsButton" type="button" role="tab" aria-selected="false" data-settings-tab="agent">
+              <svg class="settings-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+              <span>Agent 与工具</span>
+            </button>
+            <button class="settings-nav-item" id="openDataSettingsButton" type="button" role="tab" aria-selected="false" data-settings-tab="data">
+              <svg class="settings-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/><path d="M3 12c0 1.66 4 3 9 3s9-1.34 9-3"/></svg>
+              <span>数据备份与清理</span>
+            </button>
+            <button class="settings-nav-item settings-nav-external" id="openHistorySettingsButton" type="button">
+              <svg class="settings-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+              <span>运行历史</span>
+              <svg class="settings-nav-ext-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg>
+            </button>
+          </div>
         </div>
-        <button class="settings-close" id="closeDataSettingsDialog" type="button" aria-label="关闭">×</button>
-      </header>
-      <div class="memory-status" id="dataSettingsStatus" role="status" aria-live="polite"></div>
-      <div style="display:flex;flex-direction:column;gap:14px;padding:6px 0 2px;">
-        <div id="dataUsageSummary" style="font-size:12px;line-height:1.6;color:var(--muted);overflow-wrap:anywhere;">尚未加载</div>
-        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-          <button type="button" class="history-action" id="createBackupButton">一键在线备份</button>
-          <label style="font-size:12px;display:flex;align-items:center;gap:6px;">
-            清理 <input id="cleanupDaysInput" type="number" min="1" max="3650" value="30" style="width:72px;"> 天前已结束记录
-          </label>
-          <button type="button" class="history-action danger" id="cleanupRunsButton">执行清理</button>
-        </div>
-      </div>
-    </section>
-  </dialog>
+      </aside>
 
-  <dialog class="memory-dialog" id="workspaceRulesDialog" aria-labelledby="workspaceRulesTitle">
-    <section class="memory-panel">
-      <header class="memory-head">
-        <div>
-          <h2 id="workspaceRulesTitle">工作区规则</h2>
-          <p id="workspaceRulesPath">仅作用于当前工作目录，保存在本机应用数据目录。</p>
-        </div>
-        <button class="memory-close" id="closeWorkspaceRulesDialog" type="button" aria-label="关闭工作区规则">×</button>
-      </header>
-      <div class="memory-toolbar">
-        <span class="memory-status" id="workspaceRulesStatus" role="status" aria-live="polite"></span>
-      </div>
-      <form class="memory-form" id="workspaceRulesForm">
-        <label>
-          <span>禁止访问路径（每行一个相对路径，如 secrets 或 private/keys）</span>
-          <textarea id="workspaceBlockedPaths" rows="3" placeholder="secrets&#10;private/keys"></textarea>
-        </label>
-        <label>
-          <span>只读路径（每行一个相对路径，允许读取但禁止写入与删除）</span>
-          <textarea id="workspaceReadOnlyPaths" rows="3" placeholder="docs/frozen&#10;vendor"></textarea>
-        </label>
-        <label>
-          <span>项目规则说明（最多 1200 字）</span>
-          <textarea id="workspaceInstructions" rows="3" maxlength="1200" placeholder="例如：优先修改 src/，不要改动历史归档目录。"></textarea>
-        </label>
-        <div class="memory-form-actions">
-          <button class="memory-save" type="submit">保存规则</button>
-        </div>
-      </form>
-    </section>
-  </dialog>
+      <div class="settings-main">
+        <button class="settings-close settings-hub-close" id="closeSettingsDialog" type="button" aria-label="关闭设置">×</button>
 
-  <dialog class="memory-dialog" id="skillsDialog" aria-labelledby="skillsTitle">
-    <section class="memory-panel">
-      <header class="memory-head">
-        <div>
-          <h2 id="skillsTitle">Skills 技能管理</h2>
-          <p>仅加载经显式启用的 SKILL.md；普通文件与工具结果不能注入系统指令。</p>
-        </div>
-        <button class="memory-close" id="closeSkillsDialog" type="button" aria-label="关闭技能管理">×</button>
-      </header>
-      <div class="memory-toolbar">
-        <span class="memory-status" id="skillsStatus" role="status" aria-live="polite"></span>
-        <div style="display:flex;gap:8px;">
-          <button id="installSkillButton" type="button">从 URL 安装</button>
-          <button id="newSkillButton" type="button">新增技能</button>
-        </div>
-      </div>
-      <div class="memory-content">
-        <form class="memory-form" id="skillInstallForm" hidden>
-          <label>
-            <span>安装作用域</span>
-            <select id="skillInstallSourceInput">
-              <option value="workspace">当前工作区（.axu/skills）</option>
-              <option value="user">用户全局（skills）</option>
-            </select>
-          </label>
-          <label>
-            <span>Skill ID（字母、数字、下划线或连字符）</span>
-            <input id="skillInstallIdInput" type="text" required placeholder="例如：code_review">
-          </label>
-          <label>
-            <span>SKILL.md HTTPS 地址（安装后默认停用，不执行任何脚本）</span>
-            <input id="skillInstallUrlInput" type="url" required placeholder="https://example.com/skills/code_review/SKILL.md">
-          </label>
-          <div class="memory-form-actions">
-            <button id="cancelInstallSkillButton" type="button">取消</button>
-            <button class="memory-save" type="submit">安装技能</button>
-          </div>
-        </form>
-        <form class="memory-form" id="skillForm" hidden>
-          <label>
-            <span>来源作用域</span>
-            <select id="skillSourceInput">
-              <option value="workspace">当前工作区（.axu/skills）</option>
-              <option value="user">用户全局（skills）</option>
-            </select>
-          </label>
-          <label>
-            <span>Skill ID（字母、数字、下划线或连字符）</span>
-            <input id="skillIdInput" type="text" required placeholder="例如：weekly_report">
-          </label>
-          <label>
-            <span>SKILL.md 内容（支持 frontmatter triggers，不执行任意脚本）</span>
-            <textarea id="skillContentInput" rows="6" required placeholder="---&#10;name: 周报整理&#10;description: 按固定模板整理本周工作总结&#10;triggers: 周报, weekly report&#10;---&#10;# 周报整理&#10;1. 先读取相关文档，再按要点汇总。"></textarea>
-          </label>
-          <label style="display:flex;align-items:center;gap:6px;">
-            <input id="skillEnabledInput" type="checkbox">
-            <span>保存后立即启用</span>
-          </label>
-          <div class="memory-form-actions">
-            <button id="cancelSkillFormButton" type="button">取消</button>
-            <button class="memory-save" type="submit">保存技能</button>
-          </div>
-        </form>
-        <div class="memory-list" id="skillsList"></div>
-      </div>
-    </section>
-  </dialog>
+        <!-- 面板 1：外观与常规 -->
+        <section class="settings-pane" data-settings-pane="general" role="tabpanel" aria-labelledby="openGeneralSettingsButton">
+          <header class="settings-pane-head">
+            <div>
+              <h2>外观与常规</h2>
+              <p>管理界面主题、模型入口与本机服务配置。</p>
+            </div>
+          </header>
+          <div class="settings-pane-body">
+            <div class="settings-card">
+              <div class="settings-card-head">
+                <h3>界面外观</h3>
+              </div>
+              <div class="settings-row">
+                <div class="settings-row-copy">
+                  <strong>界面主题</strong>
+                  <span>选择浅色或深色主题；设置仅保存在本机浏览器配置中。</span>
+                </div>
+                <select id="themeSelect" aria-label="界面主题">
+                  <option value="light">浅色</option>
+                  <option value="dark">深色</option>
+                </select>
+              </div>
+            </div>
 
-  <dialog class="memory-dialog" id="mcpDialog" aria-labelledby="mcpTitle">
-    <section class="memory-panel">
-      <header class="memory-head">
-        <div>
-          <h2 id="mcpTitle">MCP 服务管理</h2>
-          <p>敏感凭据请使用 ${ENV_VAR} 引用环境变量；外部 MCP 工具默认逐次审批。</p>
-        </div>
-        <button class="memory-close" id="closeMcpDialog" type="button" aria-label="关闭 MCP 管理">×</button>
-      </header>
-      <div class="memory-toolbar">
-        <span class="memory-status" id="mcpStatus" role="status" aria-live="polite"></span>
-        <button id="newMcpSecretButton" type="button">Keychain 密钥</button>
-        <button id="newMcpButton" type="button">新增服务</button>
-      </div>
-      <div class="memory-content">
-        <form class="memory-form" id="mcpSecretForm" hidden>
-          <label>
-            <span>Keychain 变量名（在服务配置中写为 ${变量名}）</span>
-            <input id="mcpSecretNameInput" type="text" required placeholder="例如：MY_MCP_TOKEN">
-          </label>
-          <label>
-            <span>密钥值（仅存入 macOS Keychain，不落盘明文）</span>
-            <input id="mcpSecretValueInput" type="password" required placeholder="输入 Token 或 API Key">
-          </label>
-          <div id="mcpSecretsList" class="memory-item-meta"></div>
-          <div class="memory-form-actions">
-            <button id="cancelMcpSecretButton" type="button">收起</button>
-            <button class="memory-save" type="submit">存入 Keychain</button>
+            <div class="settings-card">
+              <div class="settings-card-head">
+                <h3>模型与本机服务</h3>
+              </div>
+              <div class="settings-row">
+                <div class="settings-row-copy">
+                  <strong>配置模型</strong>
+                  <span>设置厂商、模型卡槽、Base URL 与 API Key，支持拉取模型与连通测试。</span>
+                </div>
+                <button class="settings-btn" type="button" data-trigger-click="openModelSettingsButton">打开模型配置</button>
+              </div>
+              <div class="settings-row">
+                <div class="settings-row-copy">
+                  <strong>本机 Agent 服务</strong>
+                  <span>查看本机服务地址、启动日志、托盘保活与 macOS 开机自启。</span>
+                </div>
+                <button class="settings-btn" type="button" data-trigger-click="openServiceSettingsButton">管理本机服务</button>
+              </div>
+            </div>
+
+            <p class="settings-footnote">本机服务连接状态与日志可在「服务设置」中查看。API Key 保存在本机配置文件中，不会上传至第三方服务器。</p>
           </div>
-        </form>
-        <form class="memory-form" id="mcpForm" hidden>
-          <label>
-            <span>服务名称（字母、数字、下划线或连字符）</span>
-            <input id="mcpNameInput" type="text" required placeholder="例如：docs_mcp">
-          </label>
-          <label>
-            <span>传输方式</span>
-            <select id="mcpTransportInput">
-              <option value="streamable_http">Streamable HTTP</option>
-              <option value="stdio">Stdio 本地进程</option>
-            </select>
-          </label>
-          <div id="mcpHttpFields">
-            <label>
-              <span>服务 URL（http:// 或 https://）</span>
-              <input id="mcpUrlInput" type="url" placeholder="https://example.com/mcp">
+        </section>
+
+        <!-- 面板 2：长期记忆 -->
+        <section class="settings-pane" data-settings-pane="memory" role="tabpanel" aria-labelledby="openMemorySettingsButton" hidden>
+          <header class="settings-pane-head">
+            <div>
+              <h2 id="memoryTitle">长期记忆</h2>
+              <p>这里只显示明确保存的偏好和事实。项目记忆不会在其他工作目录中出现。</p>
+            </div>
+          </header>
+          <div class="settings-toolbar">
+            <label class="settings-toolbar-select">
+              <span class="sr-only">记忆作用域</span>
+              <select id="memoryScope">
+                <option value="project">当前项目</option>
+                <option value="user">所有项目</option>
+              </select>
             </label>
-            <label>
-              <span>请求头（每行 Key=Value，敏感值请用 ${ENV_VAR}）</span>
-              <textarea id="mcpHeadersInput" rows="2" placeholder="Authorization=${MCP_AUTH_HEADER}"></textarea>
-            </label>
+            <input id="memorySearchInput" class="settings-search-input" type="search" placeholder="检索记忆…" aria-label="检索长期记忆">
+            <span class="memory-status" id="memoryStatus" role="status" aria-live="polite"></span>
+            <div class="settings-toolbar-actions">
+              <button class="settings-btn" id="clearMemoriesButton" type="button">全清</button>
+              <button class="settings-btn settings-btn-primary" id="newMemoryButton" type="button">新增记忆</button>
+            </div>
           </div>
-          <div id="mcpStdioFields" hidden>
-            <label>
-              <span>命令（Executable）</span>
-              <input id="mcpCommandInput" type="text" placeholder="例如：npx 或 python3">
-            </label>
-            <label>
-              <span>参数（每行一个参数）</span>
-              <textarea id="mcpArgsInput" rows="2" placeholder="-y&#10;@modelcontextprotocol/server-everything"></textarea>
-            </label>
-            <label>
-              <span>环境变量（每行 Key=${ENV_VAR}）</span>
-              <textarea id="mcpEnvInput" rows="2" placeholder="API_TOKEN=${MY_MCP_TOKEN}"></textarea>
-            </label>
+          <div class="settings-pane-body">
+            <form class="memory-form" id="memoryForm" hidden>
+              <input id="memoryId" type="hidden">
+              <input id="memoryRevision" type="hidden">
+              <div class="settings-field-grid">
+                <label class="settings-field">
+                  <span>类型</span>
+                  <select id="memoryType">
+                    <option value="preference">偏好</option>
+                    <option value="fact">事实</option>
+                    <option value="experience">任务经验</option>
+                  </select>
+                </label>
+                <label class="settings-field">
+                  <span>过期策略</span>
+                  <select id="memoryExpirationPolicy">
+                    <option value="never">永不过期</option>
+                    <option value="30_days">30 天后过期</option>
+                    <option value="90_days">90 天后过期</option>
+                    <option value="365_days">365 天后过期</option>
+                  </select>
+                </label>
+              </div>
+              <label class="settings-field">
+                <span>内容</span>
+                <textarea id="memoryContent" maxlength="4000" required placeholder="一条简短、独立的偏好或事实"></textarea>
+              </label>
+              <div class="memory-form-actions">
+                <button class="settings-btn" id="cancelMemoryEditButton" type="button">取消</button>
+                <button class="settings-btn settings-btn-primary memory-save" type="submit">保存</button>
+              </div>
+            </form>
+            <div class="memory-list" id="memoryList"></div>
           </div>
-          <label style="display:flex;align-items:center;gap:6px;">
-            <input id="mcpEnabledInput" type="checkbox">
-            <span>保存后立即启用</span>
-          </label>
-          <div class="memory-form-actions">
-            <button id="cancelMcpFormButton" type="button">取消</button>
-            <button class="memory-save" type="submit">保存服务</button>
+        </section>
+
+        <!-- 面板 3：工作区规则 -->
+        <section class="settings-pane" data-settings-pane="workspace" role="tabpanel" aria-labelledby="openWorkspaceRulesButton" hidden>
+          <header class="settings-pane-head">
+            <div>
+              <h2 id="workspaceRulesTitle">工作区规则</h2>
+              <p id="workspaceRulesPath">仅作用于当前工作目录，保存在本机应用数据目录。</p>
+            </div>
+          </header>
+          <div class="settings-toolbar">
+            <span class="memory-status" id="workspaceRulesStatus" role="status" aria-live="polite"></span>
           </div>
-        </form>
-        <div class="memory-list" id="mcpList"></div>
+          <div class="settings-pane-body">
+            <form class="settings-stack" id="workspaceRulesForm">
+              <div class="settings-card">
+                <div class="settings-card-head">
+                  <h3>路径访问控制</h3>
+                  <p>每行填写一个相对路径，用于收窄 Agent 对当前工作区的访问权限。</p>
+                </div>
+                <div class="settings-card-body">
+                  <label class="settings-field">
+                    <span>禁止访问路径（如 secrets 或 private/keys）</span>
+                    <textarea id="workspaceBlockedPaths" rows="3" placeholder="secrets&#10;private/keys"></textarea>
+                  </label>
+                  <label class="settings-field">
+                    <span>只读路径（允许读取但禁止写入与删除）</span>
+                    <textarea id="workspaceReadOnlyPaths" rows="3" placeholder="docs/frozen&#10;vendor"></textarea>
+                  </label>
+                </div>
+              </div>
+              <div class="settings-card">
+                <div class="settings-card-head">
+                  <h3>项目规则说明</h3>
+                  <p>最多 1200 字，会在当前目录的会话中作为工作区约束提示。</p>
+                </div>
+                <div class="settings-card-body">
+                  <label class="settings-field">
+                    <span>自定义说明</span>
+                    <textarea id="workspaceInstructions" rows="4" maxlength="1200" placeholder="例如：优先修改 src/，不要改动历史归档目录。"></textarea>
+                  </label>
+                </div>
+              </div>
+              <div class="memory-form-actions">
+                <button class="settings-btn settings-btn-primary memory-save" type="submit">保存规则</button>
+              </div>
+            </form>
+          </div>
+        </section>
+
+        <!-- 面板 4：Skills 技能管理 -->
+        <section class="settings-pane" data-settings-pane="skills" role="tabpanel" aria-labelledby="openSkillsSettingsButton" hidden>
+          <header class="settings-pane-head">
+            <div>
+              <h2 id="skillsTitle">Skills 技能管理</h2>
+              <p>仅加载经显式启用的 SKILL.md；普通文件与工具结果不能注入系统指令。</p>
+            </div>
+          </header>
+          <div class="settings-toolbar">
+            <span class="memory-status" id="skillsStatus" role="status" aria-live="polite"></span>
+            <div class="settings-toolbar-actions">
+              <button class="settings-btn" id="installSkillButton" type="button">从 URL 安装</button>
+              <button class="settings-btn settings-btn-primary" id="newSkillButton" type="button">新增技能</button>
+            </div>
+          </div>
+          <div class="settings-pane-body">
+            <form class="memory-form" id="skillInstallForm" hidden>
+              <div class="settings-field-grid">
+                <label class="settings-field">
+                  <span>安装作用域</span>
+                  <select id="skillInstallSourceInput">
+                    <option value="workspace">当前工作区（.axu/skills）</option>
+                    <option value="user">用户全局（skills）</option>
+                  </select>
+                </label>
+                <label class="settings-field">
+                  <span>Skill ID（字母、数字、下划线或连字符）</span>
+                  <input id="skillInstallIdInput" type="text" required placeholder="例如：code_review">
+                </label>
+              </div>
+              <label class="settings-field">
+                <span>SKILL.md HTTPS 地址（安装后默认停用，不执行任何脚本）</span>
+                <input id="skillInstallUrlInput" type="url" required placeholder="https://example.com/skills/code_review/SKILL.md">
+              </label>
+              <div class="memory-form-actions">
+                <button class="settings-btn" id="cancelInstallSkillButton" type="button">取消</button>
+                <button class="settings-btn settings-btn-primary memory-save" type="submit">安装技能</button>
+              </div>
+            </form>
+            <form class="memory-form" id="skillForm" hidden>
+              <div class="settings-field-grid">
+                <label class="settings-field">
+                  <span>来源作用域</span>
+                  <select id="skillSourceInput">
+                    <option value="workspace">当前工作区（.axu/skills）</option>
+                    <option value="user">用户全局（skills）</option>
+                  </select>
+                </label>
+                <label class="settings-field">
+                  <span>Skill ID（字母、数字、下划线或连字符）</span>
+                  <input id="skillIdInput" type="text" required placeholder="例如：weekly_report">
+                </label>
+              </div>
+              <label class="settings-field">
+                <span>SKILL.md 内容（支持 frontmatter triggers，不执行任意脚本）</span>
+                <textarea id="skillContentInput" rows="6" required placeholder="---&#10;name: 周报整理&#10;description: 按固定模板整理本周工作总结&#10;triggers: 周报, weekly report&#10;---&#10;# 周报整理&#10;1. 先读取相关文档，再按要点汇总。"></textarea>
+              </label>
+              <label class="settings-checkbox-row">
+                <input id="skillEnabledInput" type="checkbox">
+                <span>保存后立即启用</span>
+              </label>
+              <div class="memory-form-actions">
+                <button class="settings-btn" id="cancelSkillFormButton" type="button">取消</button>
+                <button class="settings-btn settings-btn-primary memory-save" type="submit">保存技能</button>
+              </div>
+            </form>
+            <div class="memory-list" id="skillsList"></div>
+          </div>
+        </section>
+
+        <!-- 面板 5：MCP 服务管理 -->
+        <section class="settings-pane" data-settings-pane="mcp" role="tabpanel" aria-labelledby="openMcpSettingsButton" hidden>
+          <header class="settings-pane-head">
+            <div>
+              <h2 id="mcpTitle">MCP 服务管理</h2>
+              <p>敏感凭据请使用 ${ENV_VAR} 引用环境变量；外部 MCP 工具默认逐次审批。</p>
+            </div>
+          </header>
+          <div class="settings-toolbar">
+            <span class="memory-status" id="mcpStatus" role="status" aria-live="polite"></span>
+            <div class="settings-toolbar-actions">
+              <button class="settings-btn" id="newMcpSecretButton" type="button">Keychain 密钥</button>
+              <button class="settings-btn settings-btn-primary" id="newMcpButton" type="button">新增服务</button>
+            </div>
+          </div>
+          <div class="settings-pane-body">
+            <form class="memory-form" id="mcpSecretForm" hidden>
+              <div class="settings-field-grid">
+                <label class="settings-field">
+                  <span>Keychain 变量名（写为 ${变量名}）</span>
+                  <input id="mcpSecretNameInput" type="text" required placeholder="例如：MY_MCP_TOKEN">
+                </label>
+                <label class="settings-field">
+                  <span>密钥值（仅存入 macOS Keychain）</span>
+                  <input id="mcpSecretValueInput" type="password" required placeholder="输入 Token 或 API Key">
+                </label>
+              </div>
+              <div id="mcpSecretsList" class="memory-item-meta"></div>
+              <div class="memory-form-actions">
+                <button class="settings-btn" id="cancelMcpSecretButton" type="button">收起</button>
+                <button class="settings-btn settings-btn-primary memory-save" type="submit">存入 Keychain</button>
+              </div>
+            </form>
+            <form class="memory-form" id="mcpForm" hidden>
+              <div class="settings-field-grid">
+                <label class="settings-field">
+                  <span>服务名称（字母、数字、下划线或连字符）</span>
+                  <input id="mcpNameInput" type="text" required placeholder="例如：docs_mcp">
+                </label>
+                <label class="settings-field">
+                  <span>传输方式</span>
+                  <select id="mcpTransportInput">
+                    <option value="streamable_http">Streamable HTTP</option>
+                    <option value="stdio">Stdio 本地进程</option>
+                  </select>
+                </label>
+              </div>
+              <div class="settings-subfields" id="mcpHttpFields">
+                <label class="settings-field">
+                  <span>服务 URL（http:// 或 https://）</span>
+                  <input id="mcpUrlInput" type="url" placeholder="https://example.com/mcp">
+                </label>
+                <label class="settings-field">
+                  <span>请求头（每行 Key=Value，敏感值请用 ${ENV_VAR}）</span>
+                  <textarea id="mcpHeadersInput" rows="2" placeholder="Authorization=${MCP_AUTH_HEADER}"></textarea>
+                </label>
+              </div>
+              <div class="settings-subfields" id="mcpStdioFields" hidden>
+                <label class="settings-field">
+                  <span>命令（Executable）</span>
+                  <input id="mcpCommandInput" type="text" placeholder="例如：npx 或 python3">
+                </label>
+                <label class="settings-field">
+                  <span>参数（每行一个参数）</span>
+                  <textarea id="mcpArgsInput" rows="2" placeholder="-y&#10;@modelcontextprotocol/server-everything"></textarea>
+                </label>
+                <label class="settings-field">
+                  <span>环境变量（每行 Key=${ENV_VAR}）</span>
+                  <textarea id="mcpEnvInput" rows="2" placeholder="API_TOKEN=${MY_MCP_TOKEN}"></textarea>
+                </label>
+              </div>
+              <label class="settings-checkbox-row">
+                <input id="mcpEnabledInput" type="checkbox">
+                <span>保存后立即启用</span>
+              </label>
+              <div class="memory-form-actions">
+                <button class="settings-btn" id="cancelMcpFormButton" type="button">取消</button>
+                <button class="settings-btn settings-btn-primary memory-save" type="submit">保存服务</button>
+              </div>
+            </form>
+            <div class="memory-list" id="mcpList"></div>
+          </div>
+        </section>
+
+        <!-- 面板 6：Agent 与工具设置 -->
+        <section class="settings-pane" data-settings-pane="agent" role="tabpanel" aria-labelledby="openAgentSettingsButton" hidden>
+          <header class="settings-pane-head">
+            <div>
+              <h2 id="agentSettingsTitle">Agent 与工具设置</h2>
+              <p>保存后写入本机 .env 并立即热重载，无需重启应用。</p>
+            </div>
+          </header>
+          <div class="settings-toolbar">
+            <span class="memory-status" id="agentSettingsStatus" role="status" aria-live="polite"></span>
+          </div>
+          <div class="settings-pane-body">
+            <form id="agentSettingsForm" class="settings-stack runtime-settings-form">
+              <div class="settings-card">
+                <div class="settings-card-head">
+                  <h3>执行预算</h3>
+                  <p>控制单轮 Agent 执行的调用次数、Token、费用与时长上限。</p>
+                </div>
+                <div class="settings-card-body">
+                  <label class="settings-inline-field">
+                    <span>最大模型调用次数（MAX_MODEL_CALLS）</span>
+                    <input id="cfgMaxModelCalls" type="number" min="1" max="500" required>
+                  </label>
+                  <label class="settings-inline-field">
+                    <span>单轮 Token 硬预算（MAX_RUN_TOKENS，0 不限）</span>
+                    <input id="cfgMaxRunTokens" type="number" min="0" max="10000000" required>
+                  </label>
+                  <label class="settings-inline-field">
+                    <span>单轮费用上限 USD（MAX_RUN_COST_USD，0 不限）</span>
+                    <input id="cfgMaxRunCostUsd" type="number" min="0" step="0.01" required>
+                  </label>
+                  <label class="settings-inline-field">
+                    <span>单轮时长上限秒（MAX_RUN_DURATION_SECONDS，0 不限）</span>
+                    <input id="cfgMaxRunDuration" type="number" min="0" max="86400" required>
+                  </label>
+                </div>
+              </div>
+
+              <div class="settings-card">
+                <div class="settings-card-head">
+                  <h3>上下文预算</h3>
+                  <p>调整送入模型的上下文窗口、近期对话保留量及摘要长度。</p>
+                </div>
+                <div class="settings-card-body">
+                  <label class="settings-inline-field">
+                    <span>上下文输入预算（CONTEXT_INPUT_BUDGET）</span>
+                    <input id="cfgContextBudget" type="number" min="2000" max="200000" required>
+                  </label>
+                  <label class="settings-inline-field">
+                    <span>最近历史保留预算（RECENT_HISTORY_BUDGET）</span>
+                    <input id="cfgRecentBudget" type="number" min="1000" max="100000" required>
+                  </label>
+                  <label class="settings-inline-field">
+                    <span>历史摘要最大字符数（SUMMARY_MAX_CHARS）</span>
+                    <input id="cfgSummaryChars" type="number" min="200" max="20000" required>
+                  </label>
+                </div>
+              </div>
+
+              <div class="settings-card">
+                <div class="settings-card-head">
+                  <h3>启用工具组</h3>
+                  <p>取消勾选即禁用对应工具组，仅做权限收窄不越权。</p>
+                </div>
+                <div class="settings-card-body">
+                  <div id="cfgToolGroups" class="settings-tool-groups"></div>
+                </div>
+              </div>
+
+              <div class="settings-card">
+                <div class="settings-card-head">
+                  <h3>工具向量混合检索</h3>
+                  <p>可选，兼容 Ollama / OpenAI `/embeddings` 接口；留空模型则使用纯 BM25。</p>
+                </div>
+                <div class="settings-card-body">
+                  <label class="settings-field">
+                    <span>Embedding 模型（TOOL_EMBEDDING_MODEL）</span>
+                    <input id="cfgToolEmbedModel" type="text" placeholder="如 bge-m3">
+                  </label>
+                  <label class="settings-field">
+                    <span>接口地址（TOOL_EMBEDDING_BASE_URL）</span>
+                    <input id="cfgToolEmbedBaseUrl" type="text" placeholder="如 http://127.0.0.1:11434/v1">
+                  </label>
+                  <label class="settings-field">
+                    <span>API Key（TOOL_EMBEDDING_API_KEY，本地 Ollama 可留空）</span>
+                    <input id="cfgToolEmbedApiKey" type="password" placeholder="未设置（留空不覆盖已保存 Key）">
+                  </label>
+                  <div class="settings-card-footer">
+                    <span id="cfgToolEmbedStatus" class="settings-inline-status"></span>
+                    <button type="button" id="btnTestToolEmbed" class="settings-btn">测试 Embedding 连通</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="settings-card">
+                <div class="settings-card-head">
+                  <h3>模型单价表</h3>
+                  <p>单位：美元 / 百万 Token（MODEL_PRICING_JSON），留空则显示未配价格。</p>
+                </div>
+                <div class="settings-card-body">
+                  <label class="settings-field">
+                    <span class="sr-only">模型单价 JSON</span>
+                    <textarea id="cfgModelPricingJson" class="settings-code-textarea" rows="3" placeholder='{"provider/model": {"input_per_1m": 0.1, "output_per_1m": 0.4}}'></textarea>
+                  </label>
+                </div>
+              </div>
+
+              <div class="settings-card">
+                <div class="settings-card-head">
+                  <h3>通知推送</h3>
+                  <p>配置 `notify` 工具的推送渠道与群机器人 Webhook。</p>
+                </div>
+                <div class="settings-card-body">
+                  <label class="settings-inline-field">
+                    <span>推送渠道</span>
+                    <select id="cfgNotifyChannel">
+                      <option value="terminal">仅终端输出</option>
+                      <option value="desktop">桌面系统通知</option>
+                      <option value="webhook">Webhook 群机器人</option>
+                      <option value="all">桌面通知 + Webhook</option>
+                    </select>
+                  </label>
+                  <label class="settings-inline-field">
+                    <span>Webhook 格式</span>
+                    <select id="cfgNotifyWebhookFormat">
+                      <option value="feishu">飞书（Feishu）</option>
+                      <option value="dingtalk">钉钉（DingTalk）</option>
+                      <option value="wecom">企业微信（WeCom）</option>
+                      <option value="slack">Slack / 通用</option>
+                    </select>
+                  </label>
+                  <label class="settings-field">
+                    <span>Webhook 地址</span>
+                    <input id="cfgNotifyWebhook" type="url" placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/...">
+                  </label>
+                  <div class="settings-card-footer">
+                    <span id="cfgNotifyStatus" class="settings-inline-status"></span>
+                    <button type="button" id="btnTestNotify" class="settings-btn">发送测试通知</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="memory-form-actions">
+                <button type="submit" class="settings-btn settings-btn-primary">保存并热生效</button>
+              </div>
+            </form>
+          </div>
+        </section>
+
+        <!-- 面板 7：数据备份与清理 -->
+        <section class="settings-pane" data-settings-pane="data" role="tabpanel" aria-labelledby="openDataSettingsButton" hidden>
+          <header class="settings-pane-head">
+            <div>
+              <h2 id="dataSettingsTitle">数据备份与清理</h2>
+              <p>查看本地数据库占用、一键在线备份及清理历史运行记录。</p>
+            </div>
+          </header>
+          <div class="settings-toolbar">
+            <span class="memory-status" id="dataSettingsStatus" role="status" aria-live="polite"></span>
+          </div>
+          <div class="settings-pane-body">
+            <div class="settings-stack">
+              <div class="settings-card">
+                <div class="settings-card-head">
+                  <h3>本地存储占用</h3>
+                </div>
+                <div class="settings-card-body">
+                  <div id="dataUsageSummary" class="settings-data-summary">尚未加载</div>
+                </div>
+              </div>
+
+              <div class="settings-card">
+                <div class="settings-card-head">
+                  <h3>在线备份与历史清理</h3>
+                  <p>备份会打包本地数据库快照；清理仅删除已结束的旧运行记录且不可恢复。</p>
+                </div>
+                <div class="settings-card-body">
+                  <div class="settings-row">
+                    <div class="settings-row-copy">
+                      <strong>一键在线备份</strong>
+                      <span>在不中断当前服务的情况下生成数据库归档备份。</span>
+                    </div>
+                    <button type="button" class="settings-btn settings-btn-primary" id="createBackupButton">立即备份</button>
+                  </div>
+                  <div class="settings-row">
+                    <div class="settings-row-copy">
+                      <strong>清理历史运行记录</strong>
+                      <span>删除指定天数之前已结束的运行记录以释放空间。</span>
+                    </div>
+                    <div class="settings-cleanup-controls">
+                      <label class="settings-cleanup-label">
+                        <span>清理</span>
+                        <input id="cleanupDaysInput" type="number" min="1" max="3650" value="30">
+                        <span>天前</span>
+                      </label>
+                      <button type="button" class="settings-btn settings-btn-danger" id="cleanupRunsButton">执行清理</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
       </div>
     </section>
   </dialog>
@@ -613,37 +831,41 @@
       </header>
       <div class="memory-toolbar">
         <span class="memory-status" id="tasksStatus" role="status" aria-live="polite"></span>
-        <button id="newTaskButton" type="button">新增任务</button>
+        <button class="settings-btn settings-btn-primary" id="newTaskButton" type="button">新增任务</button>
       </div>
       <div class="memory-content">
         <form class="memory-form" id="taskForm" hidden>
-          <label>
-            <span>任务名称</span>
-            <input id="taskNameInput" type="text" required placeholder="例如：daily_digest">
-          </label>
-          <label>
-            <span>Cron 表达式（5 段格式：分 时 日 月 周）</span>
-            <input id="taskCronInput" type="text" required placeholder="0 9 * * *">
-          </label>
-          <label>
+          <div class="settings-field-grid">
+            <label class="settings-field">
+              <span>任务名称</span>
+              <input id="taskNameInput" type="text" required placeholder="例如：daily_digest">
+            </label>
+            <label class="settings-field">
+              <span>Cron 表达式（分 时 日 月 周）</span>
+              <input id="taskCronInput" type="text" required placeholder="0 9 * * *">
+            </label>
+          </div>
+          <label class="settings-field">
             <span>执行指令</span>
             <textarea id="taskInstructionInput" rows="3" required placeholder="例如：整理工作区今日待办摘要。"></textarea>
           </label>
-          <label style="display:flex;align-items:center;gap:6px;">
-            <input id="taskAllowWriteInput" type="checkbox">
-            <span>允许写工作区文件与推送通知</span>
-          </label>
-          <label style="display:flex;align-items:center;gap:6px;">
-            <input id="taskAllowExternalReadInput" type="checkbox">
-            <span>允许联网抓取网页与搜索（仅开放外部只读工具）</span>
-          </label>
-          <label style="display:flex;align-items:center;gap:6px;">
-            <input id="taskEnabledInput" type="checkbox" checked>
-            <span>启用该定时任务</span>
-          </label>
+          <div class="settings-checkbox-group">
+            <label class="settings-checkbox-row">
+              <input id="taskAllowWriteInput" type="checkbox">
+              <span>允许写工作区文件与推送通知</span>
+            </label>
+            <label class="settings-checkbox-row">
+              <input id="taskAllowExternalReadInput" type="checkbox">
+              <span>允许联网抓取网页与搜索（仅开放外部只读工具）</span>
+            </label>
+            <label class="settings-checkbox-row">
+              <input id="taskEnabledInput" type="checkbox" checked>
+              <span>启用该定时任务</span>
+            </label>
+          </div>
           <div class="memory-form-actions">
-            <button id="cancelTaskFormButton" type="button">取消</button>
-            <button class="memory-save" type="submit">保存任务</button>
+            <button class="settings-btn" id="cancelTaskFormButton" type="button">取消</button>
+            <button class="settings-btn settings-btn-primary memory-save" type="submit">保存任务</button>
           </div>
         </form>
         <div class="memory-list" id="tasksList"></div>
@@ -661,63 +883,6 @@
         <button class="memory-close" id="closeArtifactPreviewDialog" type="button" aria-label="关闭成果预览">×</button>
       </header>
       <div class="memory-content" id="artifactPreviewBody"></div>
-    </section>
-  </dialog>
-
-  <dialog class="memory-dialog" id="memoryDialog" aria-labelledby="memoryTitle">
-    <section class="memory-panel">
-      <header class="memory-head">
-        <div>
-          <h2 id="memoryTitle">长期记忆</h2>
-          <p>这里只显示明确保存的偏好和事实。项目记忆不会在其他工作目录中出现。</p>
-        </div>
-        <button class="memory-close" id="closeMemoryDialog" type="button" aria-label="关闭长期记忆">×</button>
-      </header>
-      <div class="memory-toolbar">
-        <label>
-          <span class="sr-only">记忆作用域</span>
-          <select id="memoryScope">
-            <option value="project">当前项目</option>
-            <option value="user">所有项目</option>
-          </select>
-        </label>
-        <input id="memorySearchInput" type="search" placeholder="检索记忆…" aria-label="检索长期记忆">
-        <span class="memory-status" id="memoryStatus" role="status" aria-live="polite"></span>
-        <button id="newMemoryButton" type="button">新增记忆</button>
-        <button id="clearMemoriesButton" type="button">全清</button>
-      </div>
-      <div class="memory-content">
-        <form class="memory-form" id="memoryForm" hidden>
-          <input id="memoryId" type="hidden">
-          <input id="memoryRevision" type="hidden">
-          <label>
-            类型
-            <select id="memoryType">
-              <option value="preference">偏好</option>
-              <option value="fact">事实</option>
-              <option value="experience">任务经验</option>
-            </select>
-          </label>
-          <label>
-            过期策略
-            <select id="memoryExpirationPolicy">
-              <option value="never">永不过期</option>
-              <option value="30_days">30 天后过期</option>
-              <option value="90_days">90 天后过期</option>
-              <option value="365_days">365 天后过期</option>
-            </select>
-          </label>
-          <label>
-            内容
-            <textarea id="memoryContent" maxlength="4000" required placeholder="一条简短、独立的偏好或事实"></textarea>
-          </label>
-          <div class="memory-form-actions">
-            <button id="cancelMemoryEditButton" type="button">取消</button>
-            <button class="memory-save" type="submit">保存</button>
-          </div>
-        </form>
-        <div class="memory-list" id="memoryList"></div>
-      </div>
     </section>
   </dialog>
 
@@ -746,7 +911,7 @@
             <div class="history-status" id="sessionHistoryStatus" role="status" aria-live="polite">正在加载会话…</div>
           </div>
           <div class="history-date-filters" aria-label="历史会话搜索">
-            <input id="sessionSearchInput" type="search" placeholder="搜索会话标题、提问或回复…" aria-label="搜索历史会话" style="flex:1;min-width:160px;">
+            <input id="sessionSearchInput" class="history-search-input" type="search" placeholder="搜索会话标题、提问或回复…" aria-label="搜索历史会话">
             <button class="history-refresh" id="sessionSearchClear" type="button">清除</button>
           </div>
           <div class="history-session-list" id="sessionHistoryList"></div>
@@ -770,8 +935,8 @@
             <h3 id="logSearchTitle">脱敏日志检索与导出</h3>
             <div class="history-status" id="logSearchStatus" role="status" aria-live="polite">可按关键词或来源检索当前工作区运行日志</div>
           </div>
-          <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
-            <input id="logSearchInput" type="search" placeholder="关键词（如 tool_name / error / run_id）" style="flex:1;min-width:160px;">
+          <div class="history-date-filters">
+            <input id="logSearchInput" class="history-search-input" type="search" placeholder="关键词（如 tool_name / error / run_id）">
             <select id="logSourceSelect" aria-label="日志来源">
               <option value="">全部来源</option>
               <option value="run">运行 (run)</option>
@@ -790,32 +955,32 @@
     </section>
   </dialog>
 
-  <dialog id="taskReportDialog" aria-labelledby="taskReportTitle" style="border:1px solid var(--border, #d8e1ee);border-radius:16px;padding:0;max-width:760px;width:calc(100% - 40px);box-shadow:0 24px 60px rgba(15,23,42,0.18);background:var(--surface, #fff);color:var(--text, #1f2937);">
-    <section class="dialog-panel" style="padding:20px 24px;display:flex;flex-direction:column;gap:14px;">
-      <header class="dialog-head" style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;border-bottom:1px solid var(--border, #e5e7eb);padding-bottom:12px;">
+  <dialog class="task-report-dialog" id="taskReportDialog" aria-labelledby="taskReportTitle">
+    <section class="task-report-panel">
+      <header class="memory-head">
         <div>
-          <h2 id="taskReportTitle" style="margin:0;font-size:18px;">开发任务交付报告与安全同步</h2>
-          <p class="dialog-subtitle" id="taskReportStatus" style="margin:4px 0 0;font-size:13px;color:var(--muted, #64748b);">按原工作区与任务编号回看证据（清理测试副本后仍可访问）。</p>
+          <h2 id="taskReportTitle">开发任务交付报告与安全同步</h2>
+          <p id="taskReportStatus">按原工作区与任务编号回看证据（清理测试副本后仍可访问）。</p>
         </div>
-        <div style="display:flex;gap:8px;align-items:center;flex-shrink:0;">
+        <div class="history-head-actions">
           <button class="history-refresh" id="refreshTaskReportButton" type="button">刷新</button>
-          <button class="dialog-close" id="closeTaskReportDialog" type="button">关闭</button>
+          <button class="memory-close" id="closeTaskReportDialog" type="button" aria-label="关闭交付报告">×</button>
         </div>
       </header>
-      <div class="dialog-body" style="display:flex;flex-direction:column;gap:12px;">
-        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-          <select id="taskReportSelect" aria-label="选择开发任务" style="flex:1;min-width:200px;"></select>
-          <select id="taskDeliveryModeSelect" aria-label="交付模式" style="min-width:140px;">
+      <div class="task-report-body-wrap">
+        <div class="history-date-filters">
+          <select id="taskReportSelect" class="history-search-input" aria-label="选择开发任务"></select>
+          <select id="taskDeliveryModeSelect" aria-label="交付模式">
             <option value="worktree">写回工作树</option>
             <option value="branch">新建功能分支提交</option>
           </select>
-          <button class="history-action" id="syncTaskReportButton" type="button" disabled>安全同步到原目录</button>
+          <button class="settings-btn settings-btn-primary" id="syncTaskReportButton" type="button" disabled>安全同步到原目录</button>
         </div>
-        <div id="taskBranchOptions" hidden style="display:none;gap:8px;align-items:center;flex-wrap:wrap;">
-          <input id="taskBranchNameInput" type="text" placeholder="新分支名（如 feat/phase12-demo）" style="flex:1;min-width:180px;">
-          <input id="taskCommitMessageInput" type="text" placeholder="提交说明（可选）" style="flex:1;min-width:180px;">
+        <div id="taskBranchOptions" class="task-branch-options" hidden>
+          <input id="taskBranchNameInput" type="text" placeholder="新分支名（如 feat/phase12-demo）">
+          <input id="taskCommitMessageInput" type="text" placeholder="提交说明（可选）">
         </div>
-        <div id="taskReportBody" style="max-height:58vh;overflow:auto;display:flex;flex-direction:column;gap:10px;"></div>
+        <div id="taskReportBody" class="task-report-body"></div>
       </div>
     </section>
   </dialog>

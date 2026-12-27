@@ -286,3 +286,30 @@ def test_win32_dpapi_secret_store_roundtrip(tmp_path, monkeypatch):
     assert "sk-win-test" not in stored_text
     assert secrets_mod.delete_secret("model_provider:mimo") is True
     assert secrets_mod.get_secret("model_provider:mimo") is None
+
+
+def test_delete_model_provider_clears_config_presets_and_secrets(isolated_model_env):
+    client = isolated_model_env["client"]
+    secrets = isolated_model_env["secrets"]
+
+    saved = client.post(
+        "/model/providers/qwen",
+        json={
+            "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+            "api_key": "sk-qwen-del",
+            "models": ["qwen-max"],
+        },
+    )
+    assert saved.status_code == 200
+    assert secrets["model_provider:qwen"] == "sk-qwen-del"
+
+    deleted = client.delete("/model/providers/qwen")
+    assert deleted.status_code == 200
+    assert deleted.json() == {"removed": "qwen", "ok": True}
+    assert "model_provider:qwen" not in secrets
+
+    listed = client.get("/model/providers").json()["providers"]
+    qwen = next(p for p in listed if p["provider"] == "qwen")
+    assert qwen["configured"] is False
+    assert qwen["models"] == []
+    assert qwen["has_api_key"] is False

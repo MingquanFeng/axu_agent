@@ -134,14 +134,17 @@ def handle_route(route):
             body = {"data_dir": "/tmp/axu-smoke", "files": ["runtime.sqlite3"], "total_bytes": 1048576}
         elif p.startswith("/model/providers/"):
             prov = p.rsplit("/", 1)[-1]
-            payload = json.loads(route.request.post_data or "{}")
-            body = {
-                "provider": prov,
-                "base_url": payload.get("base_url") or "",
-                "has_api_key": bool(payload.get("api_key")),
-                "models": payload.get("models") or [],
-                "items": [],
-            }
+            if route.request.method == "DELETE":
+                body = {"removed": prov, "ok": True}
+            else:
+                payload = json.loads(route.request.post_data or "{}")
+                body = {
+                    "provider": prov,
+                    "base_url": payload.get("base_url") or "",
+                    "has_api_key": bool(payload.get("api_key")),
+                    "models": payload.get("models") or [],
+                    "items": [],
+                }
         elif p == "/model/providers":
             body = {
                 "active": {"provider": "deepseek", "model": "deepseek-chat", "base_url": ""},
@@ -344,6 +347,10 @@ try:
         assert not page.locator("#providerEditorView").is_visible(), "editor view should hide after save"
         assert page.locator("#providerList .provider-card").count() == 2
         assert page.locator('#providerList .provider-card[data-expanded="true"]').count() == 0, "saved provider should stay collapsed"
+        # 展开第二个厂商卡片并点击删除厂商，确认从已配置列表中移除
+        page.locator("#providerList .provider-card .provider-row-head").nth(1).click()
+        page.locator("#providerList .provider-card").nth(1).locator("button:has-text('删除厂商')").click()
+        page.wait_for_function('() => document.querySelectorAll("#providerList .provider-card").length === 1', timeout=3000)
         page.locator("#openDataSettingsButton").click()
         page.wait_for_function('() => (document.querySelector("#dataUsageSummary")?.innerText || "").includes("1.00 MB")', timeout=3000)
         page.locator("#openGeneralSettingsButton").click()

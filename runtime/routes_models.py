@@ -258,7 +258,7 @@ def list_model_providers() -> dict[str, Any]:
             "has_api_key": has_key,
             "models": prov_models,
             "is_active_provider": prov == MODEL.provider,
-            "configured": bool(has_key or prov_models or prov == MODEL.provider),
+            "configured": bool(has_key or prov_models),
         })
     return {
         "active": _active_summary(items),
@@ -320,6 +320,52 @@ def save_model_provider(provider: str, payload: ProviderConfigPayload) -> dict[s
         "models": clean_models,
         "items": prov_items,
     }
+
+
+@router.delete("/model/providers/{provider}")
+async def delete_model_provider(provider: str, request: Request) -> dict[str, Any]:
+    """删除指定模型厂商的配置、模型预设及保存的凭据。"""
+    from runtime import server as server_mod
+    from agent.secrets import delete_secret, is_keychain_supported
+
+    prov = provider.strip().lower()
+    if prov not in _VALID_PROVIDERS:
+        raise HTTPException(status_code=422, detail=f"不支持的供应商：{prov}")
+
+    run_manager = getattr(request.app.state, "run_manager", None)
+    if prov == server_mod.MODEL.provider and run_manager is not None and run_manager.active():
+        raise HTTPException(status_code=409, detail="当前有任务正在使用该厂商模型，请等待完成或取消后再删除。")
+
+    configs = _read_provider_configs()
+    configs.pop(prov, None)
+    _write_provider_configs(configs)
+
+    items = _read_presets()
+    kept_items = []
+    removed_ids: list[str] = []
+    for item in items:
+        if item["provider"] == prov:
+            removed_ids.append(item["id"])
+        else:
+            kept_items.append(item)
+    _write_presets(kept_items)
+
+    if is_keychain_supported():
+        delete_secret(_provider_secret_account(prov))
+        for pid in removed_ids:
+            delete_secret(_secret_account(pid))
+
+    if prov == server_mod.MODEL.provider:
+        if is_keychain_supported():
+            delete_secret("LLM_API_KEY")
+        os.environ.pop("LLM_API_KEY", None)
+        await asyncio.to_thread(
+            server_mod._update_env_file,
+            {"LLM_MODEL": "", "LLM_BASE_URL": "", "LLM_API_KEY": ""},
+        )
+        await asyncio.to_thread(server_mod.reload_agent)
+
+    return {"removed": prov, "ok": True}
 
 
 @router.get("/model/presets")

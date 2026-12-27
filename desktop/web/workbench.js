@@ -4686,6 +4686,43 @@ function buildProviderBody(entry, { rerender, onSaved } = {}) {
 
   const actions = document.createElement("div");
   actions.className = "provider-actions";
+  if (entry.configured) {
+    const deleteBtn = document.createElement("button");
+    deleteBtn.type = "button";
+    deleteBtn.className = "settings-btn settings-btn-danger";
+    deleteBtn.textContent = "删除厂商";
+    deleteBtn.style.marginRight = "auto";
+    deleteBtn.addEventListener("click", async () => {
+      deleteBtn.disabled = true;
+      deleteBtn.textContent = "删除中…";
+      try {
+        const resp = await serviceFetch(`/model/providers/${encodeURIComponent(entry.provider)}`, {
+          method: "DELETE",
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok) throw new Error(data.detail || "删除厂商失败");
+        delete modelPaneDrafts[entry.provider];
+        delete modelPaneFetchedModels[entry.provider];
+        entry.configured = false;
+        entry.has_api_key = false;
+        entry.base_url = "";
+        entry.models = [];
+        if (modelPaneActiveInfo.provider === entry.provider) {
+          modelPaneActiveInfo = { provider: "", model: "", base_url: "" };
+        }
+        modelPaneExpandedProvider = "";
+        void loadModelPresets();
+        showModelPaneView("configured");
+        renderModelPaneProviders();
+        setModelPaneStatus("saved", `已删除「${entry.name}」的配置与凭据。`);
+      } catch (err) {
+        setModelPaneStatus("error", err.message || "删除失败");
+        deleteBtn.disabled = false;
+        deleteBtn.textContent = "删除厂商";
+      }
+    });
+    actions.append(deleteBtn);
+  }
   const saveBtn = document.createElement("button");
   saveBtn.type = "button";
   saveBtn.className = "settings-btn settings-btn-primary";

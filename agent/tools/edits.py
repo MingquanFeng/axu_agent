@@ -87,7 +87,7 @@ MAX_BACKUPS = 100
 MAX_BACKUP_LIST = 50
 
 # 默认备份库位于记忆数据库旁的隐藏目录；测试会替换为 pytest 临时目录。
-BACKUP_DIR = Path(RUNTIME.sqlite_path).expanduser().resolve().parent / ".automation-agent-backups"
+BACKUP_DIR = Path(RUNTIME.sqlite_path).expanduser().resolve().parent / ".axu-agent-backups"
 
 # ID 只允许程序生成的 UTC 时间 + 12 位十六进制随机串。
 BACKUP_ID_RE = re.compile(r"\d{8}T\d{6}Z-[0-9a-f]{12}")

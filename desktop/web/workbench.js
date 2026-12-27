@@ -532,7 +532,7 @@ function applyTheme(theme) {
   document.querySelector('meta[name="theme-color"]').content = selected === "dark" ? "#111a28" : "#f3f5f8";
   if (window.parent !== window) {
     try {
-      window.parent.postMessage({ type: "automation-agent.theme-changed", theme: selected }, window.location.origin);
+      window.parent.postMessage({ type: "axu-agent.theme-changed", theme: selected }, window.location.origin);
     } catch { /* 忽略跨域通知异常。 */ }
   }
 }
@@ -670,7 +670,7 @@ function requestRemoveDirectory(path) {
   closeDirectoryMenu();
   if (path === currentWorkingDirectory || sendButton.disabled) return;
   if (window.parent !== window) {
-    window.parent.postMessage({ type: "automation-agent.remove-working-directory", path }, window.location.origin);
+    window.parent.postMessage({ type: "axu-agent.remove-working-directory", path }, window.location.origin);
   } else {
     addNotice("移除已保存目录仅在桌面应用中可用。", true);
   }
@@ -827,7 +827,7 @@ function setConnection(state, label) {
   sidebarConnection.setAttribute("aria-label", `${label}，${serviceOrigin}`);
   sidebarRetryButton.hidden = state === "connected" || state === "connecting";
   if (window.parent !== window) {
-    window.parent.postMessage({ type: "automation-agent.workbench.connection", state, label }, window.location.origin);
+    window.parent.postMessage({ type: "axu-agent.workbench.connection", state, label }, window.location.origin);
   }
   if (!currentTask || !["running", "cancelling"].includes(currentTask.state)) {
     if (state === "connected") setTaskState("idle", "随时待命，开始你的任务吧。");
@@ -2933,7 +2933,7 @@ function extractVerifiedReportPath(text) {
 function revealWorkspaceFile(path) {
   if (typeof path !== "string" || !path) return;
   if (window.parent !== window) {
-    window.parent.postMessage({ type: "automation-agent.reveal-file", path }, window.location.origin);
+    window.parent.postMessage({ type: "axu-agent.reveal-file", path }, window.location.origin);
   } else {
     addNotice(`文件位置：${path}（在桌面应用中支持直接在 Finder 定位）`);
   }
@@ -4017,7 +4017,7 @@ function connect() {
   url.protocol = new URL(serviceOrigin).protocol === "https:" ? "wss:" : "ws:";
   connectionHost.textContent = new URL(serviceOrigin).host;
   // WebView 的 WebSocket API 无法设置 Authorization，改用握手子协议传入凭证。
-  const protocols = serviceAccessToken ? ["automation-agent.v1", `bearer.${serviceAccessToken}`] : [];
+  const protocols = serviceAccessToken ? ["axu-agent.v1", `bearer.${serviceAccessToken}`] : [];
   const currentSocket = new WebSocket(url, protocols);
   socket = currentSocket;
   let failed = false;
@@ -4202,7 +4202,7 @@ newChatButton.addEventListener("click", () => {
   inlineTodoCards.clear();
   renderExecutionTodos([], 0);
   closePendingApprovals();
-  messages.innerHTML = `<div class="welcome" id="welcome"><img class="welcome-mark" src="./assets/automation-agent-logo.png" alt="" aria-hidden="true"><div class="welcome-copy"><h2>你好，我是阿序 <span aria-hidden="true">✦</span></h2></div></div>`;
+  messages.innerHTML = `<div class="welcome" id="welcome"><img class="welcome-mark" src="./assets/axu-agent-logo.png" alt="" aria-hidden="true"><div class="welcome-copy"><h2>你好，我是阿序 <span aria-hidden="true">✦</span></h2></div></div>`;
   messages.classList.add("empty-state");
   setBusy(false);
   setTaskState("idle", "随时待命，开始你的任务吧。");
@@ -4308,7 +4308,7 @@ function callShellRpc(action, payload = {}, timeoutMs = 15000) {
     }, timeoutMs);
     pendingShellRpcs.set(requestId, { resolve, reject, timer });
     window.parent.postMessage(
-      { type: "automation-agent.shell-rpc", request_id: requestId, action, payload },
+      { type: "axu-agent.shell-rpc", request_id: requestId, action, payload },
       window.location.origin,
     );
   });
@@ -6349,7 +6349,7 @@ sidebarRetryButton.addEventListener("click", () => retryConnectionButton.click()
 function requestDirectory(path) {
   if (sendButton.disabled) return;
   if (window.parent !== window) {
-    window.parent.postMessage({ type: "automation-agent.choose-working-directory", path }, window.location.origin);
+    window.parent.postMessage({ type: "axu-agent.choose-working-directory", path }, window.location.origin);
   } else {
     addNotice("工作目录只能在桌面应用中选择。", true);
   }
@@ -6383,7 +6383,7 @@ document.querySelectorAll("[data-tauri-drag-region]").forEach((region) => {
     if (event.button !== 0 || event.detail !== 1) return;
     if (event.target.closest("button, a, input, select, textarea, [role='button']")) return;
     if (window.parent !== window) {
-      window.parent.postMessage({ type: "automation-agent.start-dragging" }, window.location.origin);
+      window.parent.postMessage({ type: "axu-agent.start-dragging" }, window.location.origin);
     }
   });
 });
@@ -6402,7 +6402,7 @@ sidebarConnectionUrl.textContent = serviceOrigin;
 if (window.parent !== window) {
   window.addEventListener("message", (event) => {
     if (event.source !== window.parent || event.origin !== window.location.origin) return;
-    if (event.data?.type === "automation-agent.shell-rpc-result") {
+    if (event.data?.type === "axu-agent.shell-rpc-result") {
       const pending = pendingShellRpcs.get(event.data.request_id);
       if (pending) {
         clearTimeout(pending.timer);
@@ -6412,35 +6412,35 @@ if (window.parent !== window) {
       }
       return;
     }
-    if (event.data?.type === "automation-agent.directory-removal-result") {
+    if (event.data?.type === "axu-agent.directory-removal-result") {
       if (event.data.success) addNotice("已从工作目录列表移除；磁盘文件未删除。");
       else addNotice(`移除工作目录失败：${event.data.error || "未知错误"}`, true);
       return;
     }
-    if (event.data?.type === "automation-agent.reveal-file-result") {
+    if (event.data?.type === "axu-agent.reveal-file-result") {
       if (!event.data.success) addNotice(`无法定位文件：${event.data.error || "未知错误"}`, true);
       return;
     }
-    if (event.data?.type === "automation-agent.working-directory") {
+    if (event.data?.type === "axu-agent.working-directory") {
       setWorkingDirectory(event.data.path, event.data.directories);
       return;
     }
-    if (event.data?.type === "automation-agent.model-presets-updated") {
+    if (event.data?.type === "axu-agent.model-presets-updated") {
       void loadModelPresets();
       return;
     }
-    if (event.data?.type !== "automation-agent.reconnect") return;
+    if (event.data?.type !== "axu-agent.reconnect") return;
     const requestId = event.data.request_id;
     let nextOrigin;
     try {
       nextOrigin = normalizeServiceOrigin(event.data.service_url || serviceOrigin);
     } catch (error) {
-      window.parent.postMessage({ type: "automation-agent.connection", request_id: requestId, connected: false, error: error.message }, window.location.origin);
+      window.parent.postMessage({ type: "axu-agent.connection", request_id: requestId, connected: false, error: error.message }, window.location.origin);
       return;
     }
     const nextToken = event.data.access_token || null;
     if (nextToken !== null && (typeof nextToken !== "string" || !/^[0-9a-f]{64}$/.test(nextToken))) {
-      window.parent.postMessage({ type: "automation-agent.connection", request_id: requestId, connected: false, error: "本机服务凭证无效。" }, window.location.origin);
+      window.parent.postMessage({ type: "axu-agent.connection", request_id: requestId, connected: false, error: "本机服务凭证无效。" }, window.location.origin);
       return;
     }
     if (nextOrigin !== serviceOrigin || nextToken !== serviceAccessToken) {
@@ -6471,12 +6471,12 @@ if (window.parent !== window) {
       hasConnectedServiceOrigin = true;
     }
     connect().then(() => {
-      window.parent.postMessage({ type: "automation-agent.connection", request_id: requestId, connected: true }, window.location.origin);
+      window.parent.postMessage({ type: "axu-agent.connection", request_id: requestId, connected: true }, window.location.origin);
     }).catch((error) => {
-      window.parent.postMessage({ type: "automation-agent.connection", request_id: requestId, connected: false, error: error.message }, window.location.origin);
+      window.parent.postMessage({ type: "axu-agent.connection", request_id: requestId, connected: false, error: error.message }, window.location.origin);
     });
   });
-  window.parent.postMessage({ type: "automation-agent.workbench.ready" }, window.location.origin);
+  window.parent.postMessage({ type: "axu-agent.workbench.ready" }, window.location.origin);
   } else {
     connectionHost.textContent = window.location.host;
   }

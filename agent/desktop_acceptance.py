@@ -35,7 +35,7 @@ from .redaction import redact_sensitive_text, redact_value
 # ============================================================
 
 _DEFAULT_PROD_APP = Path.home() / "Desktop" / "阿序 · Axu.app"
-_DEFAULT_PROD_APP_HOME = Path.home() / "Library" / "Application Support" / "com.fmq.automationagent"
+_DEFAULT_PROD_APP_HOME = Path.home() / "Library" / "Application Support" / "com.fmq.axuagent"
 _DEFAULT_AXU_ROOT = Path.home() / "Documents" / "AXU"
 _DEFAULT_TEST_APP = _DEFAULT_AXU_ROOT / "test-builds" / "阿序测试版 · Axu Test.app"
 _SIDECAR_URL_RE = re.compile(r"启动 Agent 服务：(http://127\.0\.0\.1:(\d+))")
@@ -50,7 +50,7 @@ class DesktopAcceptanceSpec:
     test_app_path: Path = _DEFAULT_TEST_APP
     evidence_dir: Path | None = None
     axu_root: Path = _DEFAULT_AXU_ROOT
-    expected_bundle_id: str = "com.fmq.automationagent.test"
+    expected_bundle_id: str = "com.fmq.axuagent.test"
     startup_timeout_seconds: float = 20.0
 
 
@@ -163,7 +163,7 @@ def snapshot_production_state(
     )
     return {
         "prod_app_plist": _file_stat_sig(prod_app / "Contents" / "Info.plist"),
-        "prod_app_bin": _file_stat_sig(prod_app / "Contents" / "MacOS" / "automation-agent-desktop"),
+        "prod_app_bin": _file_stat_sig(prod_app / "Contents" / "MacOS" / "axu-agent-desktop"),
         "files": {
             rel: _file_stat_sig(prod_app_home / rel)
             for rel in tracked_files
@@ -246,7 +246,7 @@ def preflight_desktop_acceptance(
             "ready": False,
             "blocked_reason": f"测试版 App 标识不符：期望 {spec.expected_bundle_id}，实际为 {bundle_id or '未知'}。",
         }
-    exe = spec.test_app_path / "Contents" / "MacOS" / "automation-agent-desktop"
+    exe = spec.test_app_path / "Contents" / "MacOS" / "axu-agent-desktop"
     if not exe.is_file():
         return {
             "ready": False,

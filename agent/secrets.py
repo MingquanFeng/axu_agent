@@ -13,7 +13,7 @@ from pathlib import Path
 
 from .config import APP_HOME, ROOT
 
-KEYCHAIN_SERVICE = "com.fmq.automationagent"
+KEYCHAIN_SERVICE = "com.fmq.axuagent"
 _SECURITY_BIN = "/usr/bin/security"
 _ACCOUNT_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
 _MCP_KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")

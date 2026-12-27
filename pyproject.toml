@@ -1,5 +1,5 @@
 [project]
-name = "automation-agent"
+name = "axu_agent"
 version = "0.1.0"
 description = "阿序 · Axu：基于 LangChain 与 LangGraph 的本机桌面 Agent"
 readme = "README.md"

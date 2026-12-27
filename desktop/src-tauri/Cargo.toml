@@ -1,5 +1,5 @@
 [package]
-name = "automation-agent-desktop"
+name = "axu-agent-desktop"
 version = "0.1.0"
 description = "阿序 · Axu 的 Tauri 桌面窗口"
 authors = ["阿序 · Axu"]
@@ -8,7 +8,7 @@ build = "build.rs"
 
 [lib]
 # macOS 主程序与 Tauri 生成代码需要这些 crate 类型。
-name = "automation_agent_desktop_lib"
+name = "axu_agent_desktop_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

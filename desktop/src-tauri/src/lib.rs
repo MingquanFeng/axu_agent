@@ -25,7 +25,7 @@ use tauri_plugin_shell::{
 };
 
 // Tauri places externalBin sidecars next to the main executable inside the app bundle.
-const SIDECAR_NAME: &str = "automation-agent-runtime";
+const SIDECAR_NAME: &str = "axu-agent-runtime";
 // PyInstaller one-file sidecars can take longer to unpack on a cold launch.
 const HEALTH_TIMEOUT: Duration = Duration::from_secs(90);
 
@@ -820,7 +820,7 @@ fn save_fast_model_settings_file(
     read_model_settings_file(path)
 }
 
-const KEYCHAIN_SERVICE: &str = "com.fmq.automationagent";
+const KEYCHAIN_SERVICE: &str = "com.fmq.axuagent";
 
 #[cfg(target_os = "macos")]
 fn keychain_find(account: &str) -> Option<String> {

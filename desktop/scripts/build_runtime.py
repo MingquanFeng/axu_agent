@@ -77,7 +77,7 @@ def build_pyinstaller_args(python: Path) -> list[str]:
         "--clean",
         "--onefile",
         "--name",
-        "automation-agent-runtime",
+        "axu-agent-runtime",
         "--paths",
         str(PROJECT_ROOT),
         # 内置 Skill 是按需读取的文本资源；PyInstaller 不会仅凭 Python import 收集。
@@ -161,11 +161,11 @@ def main() -> None:
         fail(f"暂不支持当前 Rust 构建目标：{target}")
 
     exe_suffix = ".exe" if "windows" in target else ""
-    output_binary = OUTPUT_DIR / f"automation-agent-runtime{exe_suffix}"
+    output_binary = OUTPUT_DIR / f"axu-agent-runtime{exe_suffix}"
     subprocess.run(build_pyinstaller_args(python), cwd=PROJECT_ROOT, check=True)
 
     TARGET_DIR.mkdir(parents=True, exist_ok=True)
-    target_binary = TARGET_DIR / f"automation-agent-runtime-{target}{exe_suffix}"
+    target_binary = TARGET_DIR / f"axu-agent-runtime-{target}{exe_suffix}"
     shutil.copy2(output_binary, target_binary)
     if os.name == "posix":
         target_binary.chmod(0o755)

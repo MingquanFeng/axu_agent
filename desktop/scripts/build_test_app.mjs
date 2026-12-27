@@ -35,7 +35,7 @@ const env = {
 // 1. 先构建最新 Python sidecar（与正式版共享可信构建流程，但不触发 postbuild）。
 await runFile(npmCmd, ["run", "build:runtime"], { cwd: desktopDir, env });
 
-// 2. 使用独立标识 com.fmq.automationagent.test 构建测试 App，不覆盖桌面正式版。
+// 2. 使用独立标识 com.fmq.axuagent.test 构建测试 App，不覆盖桌面正式版。
 await runFile(
   "npx",
   ["tauri", "build", "--config", "src-tauri/tauri.test.conf.json"],

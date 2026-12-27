@@ -8,5 +8,5 @@
 
 fn main() {
     // 启动桌面应用库中的 Tauri builder。
-    automation_agent_desktop_lib::run();
+    axu_agent_desktop_lib::run();
 }

@@ -39,7 +39,7 @@ from langgraph.store.memory import InMemoryStore
 #
 # 临时目录由 pytest 会话结束钩子删除；即使某个测试失败，也不会把测试
 # 产生的记忆库、运行记录或备份留在仓库中。
-_TEST_APP_HOME = Path(tempfile.mkdtemp(prefix="automation-agent-tests-"))
+_TEST_APP_HOME = Path(tempfile.mkdtemp(prefix="axu-agent-tests-"))
 os.environ["AUTOMATION_AGENT_HOME"] = str(_TEST_APP_HOME)
 
 

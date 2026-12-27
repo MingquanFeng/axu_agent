@@ -19,7 +19,7 @@ from agent.desktop_acceptance import (
 def _make_fake_app(app_path: Path, bundle_id: str) -> None:
     macos = app_path / "Contents" / "MacOS"
     macos.mkdir(parents=True, exist_ok=True)
-    (macos / "automation-agent-desktop").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    (macos / "axu-agent-desktop").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
     with (app_path / "Contents" / "Info.plist").open("wb") as handle:
         plistlib.dump({"CFBundleIdentifier": bundle_id}, handle)
 
@@ -30,7 +30,7 @@ def test_p8_1_preflight_enforces_axu_root_and_distinct_bundle_id(tmp_path: Path)
     outside = tmp_path / "outside"
     outside.mkdir()
     test_app = axu / "test-builds" / "AxuTest.app"
-    _make_fake_app(test_app, "com.fmq.automationagent")  # 误用正式版标识
+    _make_fake_app(test_app, "com.fmq.axuagent")  # 误用正式版标识
 
     bad_ws = preflight_desktop_acceptance(
         DesktopAcceptanceSpec(workspace=outside, test_home=axu / "home", test_app_path=test_app, axu_root=axu),
@@ -46,7 +46,7 @@ def test_p8_1_preflight_enforces_axu_root_and_distinct_bundle_id(tmp_path: Path)
     assert bad_id["ready"] is False
     assert "标识不符" in bad_id["blocked_reason"]
 
-    _make_fake_app(test_app, "com.fmq.automationagent.test")
+    _make_fake_app(test_app, "com.fmq.axuagent.test")
     refused_driver = preflight_desktop_acceptance(
         DesktopAcceptanceSpec(workspace=axu / "ws", test_home=axu / "home", test_app_path=test_app, axu_root=axu),
         driver_fn=lambda _t, _a: {"status": "refused", "refusal": {"message": "Accessibility 未授权"}},
@@ -62,7 +62,7 @@ def test_p8_3_window_controls_detects_focus_drift_and_render_anomaly(tmp_path: P
         sidecar_pid=1002,
         service_url="http://127.0.0.1:51234",
         port=51234,
-        bundle_id="com.fmq.automationagent.test",
+        bundle_id="com.fmq.axuagent.test",
         test_home=str(tmp_path / "home"),
     )
 
@@ -120,7 +120,7 @@ def test_p8_3_window_controls_detects_focus_drift_and_render_anomaly(tmp_path: P
 
 def test_p8_4_production_isolation_check_detects_tampering(tmp_path: Path):
     prod_app = tmp_path / "Desktop" / "阿序 · Axu.app"
-    _make_fake_app(prod_app, "com.fmq.automationagent")
+    _make_fake_app(prod_app, "com.fmq.axuagent")
     prod_home = tmp_path / "AppSupport"
     (prod_home / "data").mkdir(parents=True)
     (prod_home / ".env").write_text("LLM_MODEL=MiniMax-M3\n", encoding="utf-8")

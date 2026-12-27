@@ -561,7 +561,7 @@ def build_agent(
 
         # 用于标识、日志和调试。
         # 不会自动改变 Agent 的推理能力。
-        name="automation_agent",
+        name="axu_agent",
     )
 
 

@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 项目性质
 
-这是一个**学习驱动**的项目，不是生产系统。`automation_agent/` 是边学边搭的自动化 Agent 骨架，课件在仓库内的 `courseware/` —— 两套讲义：尚硅谷 LangChain 1.x 的 10 章 PDF（`courseware/langChain/`），和 **LangGraph 专项课件 6 篇 Markdown**（`courseware/langGraph/`，章节号 1-13 连续），见 `courseware/README.md` 的来源说明与章节索引。
+这是一个**学习驱动**的项目，不是生产系统。`axu_agent/` 是边学边搭的自动化 Agent 骨架，课件在仓库内的 `courseware/` —— 两套讲义：尚硅谷 LangChain 1.x 的 10 章 PDF（`courseware/langChain/`），和 **LangGraph 专项课件 6 篇 Markdown**（`courseware/langGraph/`，章节号 1-13 连续），见 `courseware/README.md` 的来源说明与章节索引。
 
 课件对每个知识点都有对应章节，源码注释里用「对应课件 XX 章 X.X 节」标注了出处。**改代码前先看对应课件章节**，保持实现与课件 API 一致；只有当课件 API 与 langchain 1.2 实际行为冲突时，才按实际行为写并在注释里说明差异。
 
@@ -31,7 +31,7 @@ PY="uv run python"
 
 ## 常用命令
 
-所有命令都在本目录（`automation_agent/`）下执行。
+所有命令都在本目录（`axu_agent/`）下执行。
 
 ```bash
 # 跑完整测试套件（全部用假模型，不调真实模型 API）
@@ -88,7 +88,7 @@ LangSmith 能看到每次 invoke 的**完整 trace** —— 每一步的输入�
 ```bash
 LANGSMITH_TRACING=true
 LANGSMITH_API_KEY=lsv2-...     # 到 https://smith.langchain.com 申请
-LANGSMITH_PROJECT=automation-agent
+LANGSMITH_PROJECT=axu_agent
 ```
 
 **坑**

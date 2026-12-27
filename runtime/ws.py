@@ -30,7 +30,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 DESKTOP_ORIGINS = ("tauri://localhost", "http://tauri.localhost", "https://tauri.localhost")
-DESKTOP_WS_PROTOCOL = "automation-agent.v1"
+DESKTOP_WS_PROTOCOL = "axu-agent.v1"
 WS_QUEUE_SIZE = 256
 
 

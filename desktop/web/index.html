@@ -348,7 +348,7 @@
 <body>
   <!-- 此区域仅承载现有连接与设置脚本；界面入口统一移至工作台侧栏。 -->
   <header class="topbar" hidden>
-    <div class="brand"><img class="brand-logo" src="./assets/automation-agent-logo.png" alt="" aria-hidden="true"><span>阿序 · Axu</span></div>
+    <div class="brand"><img class="brand-logo" src="./assets/axu-agent-logo.png" alt="" aria-hidden="true"><span>阿序 · Axu</span></div>
     <div class="top-actions">
       <div class="connection" id="connection" data-state="connecting" role="status" hidden>
         <span class="signal" aria-hidden="true"></span>
@@ -371,7 +371,7 @@
             <div class="launch-orbit-3d-ring"></div>
           </div>
           <div class="launch-logo-vessel">
-            <img class="launch-logo" src="./assets/automation-agent-logo-source.png" alt="" width="92" height="92">
+            <img class="launch-logo" src="./assets/axu-agent-logo-source.png" alt="" width="92" height="92">
           </div>
           <div class="launch-orbit-3d-wrap is-front" aria-hidden="true">
             <div class="launch-orbit-3d-ring"></div>
@@ -568,7 +568,7 @@
 
     function notifyFrameModelPresetsUpdated() {
       if (!frameLoaded) return;
-      frame.contentWindow?.postMessage({ type: "automation-agent.model-presets-updated" }, window.location.origin);
+      frame.contentWindow?.postMessage({ type: "axu-agent.model-presets-updated" }, window.location.origin);
     }
 
     function getDraft(entry) {
@@ -942,7 +942,7 @@
     const autostartToggle = $("#autostartToggle");
     const runtimeDetails = $("#runtimeDetails");
     const runtimeLog = $("#runtimeLog");
-    const STORAGE_KEY = "automation-agent.desktop.service-url";
+    const STORAGE_KEY = "axu-agent.desktop.service-url";
     const nativeInvoke = window.__TAURI__?.core?.invoke;
     const openDirectoryDialog = window.__TAURI__?.dialog?.open;
     connection.hidden = true;
@@ -1058,7 +1058,7 @@
       if (!frameLoaded || !currentOrigin) return;
       const runtime = currentOrigin === managedRuntime?.origin ? managedRuntime : null;
       frame.contentWindow.postMessage({
-        type: "automation-agent.working-directory",
+        type: "axu-agent.working-directory",
         path: runtime?.directory || "",
         directories: runtime?.directories || [],
       }, window.location.origin);
@@ -1137,7 +1137,7 @@
       setConnection("connecting", "正在连接 Agent", currentOrigin);
       setStatus("", "正在连接工作台；不会重发任务。");
       frame.contentWindow.postMessage({
-        type: "automation-agent.reconnect",
+        type: "axu-agent.reconnect",
         request_id: id,
         service_url: currentOrigin,
         access_token: currentOrigin === managedRuntime?.origin ? managedRuntime.token : null,
@@ -1243,8 +1243,8 @@
       const reply = (ok, dataOrError) => {
         frame.contentWindow?.postMessage(
           ok
-            ? { type: "automation-agent.shell-rpc-result", request_id: requestId, ok: true, data: dataOrError }
-            : { type: "automation-agent.shell-rpc-result", request_id: requestId, ok: false, error: String(dataOrError || "操作失败") },
+            ? { type: "axu-agent.shell-rpc-result", request_id: requestId, ok: true, data: dataOrError }
+            : { type: "axu-agent.shell-rpc-result", request_id: requestId, ok: false, error: String(dataOrError || "操作失败") },
           window.location.origin,
         );
       };
@@ -1345,7 +1345,7 @@
     function onWorkbenchMessage(event) {
       if (event.source !== frame.contentWindow || event.origin !== window.location.origin) return;
       const message = event.data;
-      if (message?.type === "automation-agent.start-dragging") {
+      if (message?.type === "axu-agent.start-dragging") {
         if (nativeInvoke) {
           const curWin = window.__TAURI__?.window?.getCurrentWindow?.();
           if (curWin && typeof curWin.startDragging === "function") {
@@ -1356,25 +1356,25 @@
         }
         return;
       }
-      if (message?.type === "automation-agent.shell-rpc") {
+      if (message?.type === "axu-agent.shell-rpc") {
         void handleShellRpc(message);
         return;
       }
-      if (message?.type === "automation-agent.theme-changed") {
+      if (message?.type === "axu-agent.theme-changed") {
         applyShellTheme(message.theme);
-      } else if (message?.type === "automation-agent.open-settings") {
+      } else if (message?.type === "axu-agent.open-settings") {
         if (desktopSettingsDialog.open) desktopSettingsDialog.close();
         showSettings(true);
-      } else if (message?.type === "automation-agent.open-model-settings") {
+      } else if (message?.type === "axu-agent.open-model-settings") {
         if (desktopSettingsDialog.open) desktopSettingsDialog.close();
         openModelDialog();
-      } else if (message?.type === "automation-agent.choose-working-directory") {
+      } else if (message?.type === "axu-agent.choose-working-directory") {
         void chooseWorkingDirectory(message.path);
-      } else if (message?.type === "automation-agent.remove-working-directory") {
+      } else if (message?.type === "axu-agent.remove-working-directory") {
         void removeWorkingDirectory(message.path);
-      } else if (message?.type === "automation-agent.reveal-file") {
+      } else if (message?.type === "axu-agent.reveal-file") {
         void revealWorkspaceFile(message.path);
-      } else if (message?.type === "automation-agent.workbench.ready") {
+      } else if (message?.type === "axu-agent.workbench.ready") {
         clearTimeout(frameTimer);
         frameLoaded = true;
         frame.hidden = false;
@@ -1383,7 +1383,7 @@
         setStatus("", "工作台已载入，正在建立 Agent 连接…");
         showSettings(false);
         requestWorkbenchReconnect(++attemptId);
-      } else if (message?.type === "automation-agent.workbench.connection") {
+      } else if (message?.type === "axu-agent.workbench.connection") {
         setConnection(message.state, message.label || "Agent 状态已更新", currentOrigin);
         if (message.state === "connected") {
           clearTimeout(frameTimer);
@@ -1398,7 +1398,7 @@
           setStatus("error", "Agent 连接已断开，可点击顶部“重试”重新连接；不会重发任务。");
           failLaunch();
         }
-      } else if (message?.type === "automation-agent.connection" && message.request_id === attemptId) {
+      } else if (message?.type === "axu-agent.connection" && message.request_id === attemptId) {
         clearTimeout(frameTimer);
         connectButton.disabled = false;
         connectButton.textContent = "保存并连接";
@@ -1649,12 +1649,12 @@
         managedRuntime.directories = directories;
         syncWorkingDirectoryToFrame();
         frame.contentWindow.postMessage({
-          type: "automation-agent.directory-removal-result",
+          type: "axu-agent.directory-removal-result",
           success: true,
         }, window.location.origin);
       } catch (error) {
         frame.contentWindow?.postMessage({
-          type: "automation-agent.directory-removal-result",
+          type: "axu-agent.directory-removal-result",
           success: false,
           error: error.message || String(error),
         }, window.location.origin);
@@ -1666,13 +1666,13 @@
       try {
         await nativeInvoke("reveal_workspace_file", { path });
         frame.contentWindow?.postMessage({
-          type: "automation-agent.reveal-file-result",
+          type: "axu-agent.reveal-file-result",
           success: true,
           path,
         }, window.location.origin);
       } catch (error) {
         frame.contentWindow?.postMessage({
-          type: "automation-agent.reveal-file-result",
+          type: "axu-agent.reveal-file-result",
           success: false,
           path,
           error: error.message || String(error),

@@ -218,9 +218,9 @@ def test_p61_preflight_blocks_invalid_host_port_and_missing_browser(tmp_path: Pa
 
     # 打包 sidecar（sys.frozen=True）下严禁回退为 sys.executable
     monkeypatch.setattr(acc_mod.sys, "frozen", True, raising=False)
-    monkeypatch.setattr(acc_mod.sys, "executable", "/Applications/Axu.app/Contents/MacOS/automation-agent-runtime")
+    monkeypatch.setattr(acc_mod.sys, "executable", "/Applications/Axu.app/Contents/MacOS/axu-agent-runtime")
     resolved = acc_mod._resolve_python_executable(project, None)
-    assert resolved != "/Applications/Axu.app/Contents/MacOS/automation-agent-runtime"
+    assert resolved != "/Applications/Axu.app/Contents/MacOS/axu-agent-runtime"
 
 
 def test_p62_dates_python_service_positive_and_negative_baseline(tmp_path: Path) -> None:

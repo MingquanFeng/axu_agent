@@ -96,7 +96,7 @@ window.WebSocket = MockWS;
 def handle_route(route):
     url = urllib.parse.urlparse(route.request.url)
     p = url.path
-    if p.startswith(("/threads", "/artifacts", "/previews", "/runs/active", "/dev-tasks", "/repair/recover", "/metrics", "/memories", "/workspaces/rules", "/skills", "/mcp", "/settings/runtime", "/data/usage")):
+    if p.startswith(("/threads", "/artifacts", "/previews", "/runs", "/dev-tasks", "/repair/recover", "/metrics", "/memories", "/workspaces/rules", "/skills", "/mcp", "/settings/runtime", "/data/usage", "/model/")):
         if p == "/dev-tasks":
             body = {"items": [{"task_id": "task-smoke", "title": "冒烟任务", "status": "verified", "plan_version": 1, "scope_version": 1}]}
         elif p == "/dev-tasks/task-smoke/report":
@@ -132,6 +132,23 @@ def handle_route(route):
             }
         elif p == "/data/usage":
             body = {"data_dir": "/tmp/axu-smoke", "files": ["runtime.sqlite3"], "total_bytes": 1048576}
+        elif p == "/model/providers":
+            body = {
+                "active": {"provider": "deepseek", "model": "deepseek-chat", "base_url": ""},
+                "providers": [
+                    {
+                        "provider": "deepseek",
+                        "name": "DeepSeek",
+                        "configured": True,
+                        "has_api_key": True,
+                        "base_url": "",
+                        "default_base_url": "https://api.deepseek.com",
+                        "models": ["deepseek-chat", "deepseek-reasoner"],
+                    }
+                ],
+            }
+        elif p == "/model/presets":
+            body = {"active": {"id": "", "provider": "deepseek", "model": "deepseek-chat", "base_url": ""}, "items": []}
         else:
             if p == "/threads":
                 qs = urllib.parse.parse_qs(url.query)
@@ -233,22 +250,33 @@ try:
         assert "feat/smoke-branch" in status_text and "abc1234" in status_text, f"unexpected status: {status_text}"
         page.locator("#closeTaskReportDialog").click()
 
-        # 验证统一设置中心：左侧分组导航切换 7 个内置 Tab、无水平溢出、主题切换正常
+        # 验证统一设置中心：左侧分组导航全部 10 个 Tab 均在右侧切换展示、无外跳箭头
         page.locator("#sidebarSettingsButton").click()
         page.wait_for_selector("#settingsDialog.axu-modal-open[open]", timeout=3000)
+        assert page.locator("#settingsDialog .settings-nav-ext-icon").count() == 0, "settings nav should have no external jump icons"
         for tab_id, pane_name in [
             ("#openGeneralSettingsButton", "general"),
+            ("#openModelSettingsButton", "model"),
+            ("#openServiceSettingsButton", "service"),
             ("#openMemorySettingsButton", "memory"),
             ("#openWorkspaceRulesButton", "workspace"),
             ("#openSkillsSettingsButton", "skills"),
             ("#openMcpSettingsButton", "mcp"),
             ("#openAgentSettingsButton", "agent"),
             ("#openDataSettingsButton", "data"),
+            ("#openHistorySettingsButton", "history"),
         ]:
             page.locator(tab_id).click()
             page.wait_for_selector(f'[data-settings-pane="{pane_name}"]:not([hidden])', timeout=2000)
             assert page.locator(tab_id).get_attribute("aria-selected") == "true", f"{tab_id} should be selected"
+            assert page.locator("#settingsDialog.axu-modal-open[open]").is_visible(), f"settingsDialog should stay open on {pane_name}"
+        page.locator("#openModelSettingsButton").click()
+        page.wait_for_function('() => (document.querySelector("#providerList")?.innerText || "").includes("DeepSeek")', timeout=3000)
+        page.locator("#openDataSettingsButton").click()
         page.wait_for_function('() => (document.querySelector("#dataUsageSummary")?.innerText || "").includes("1.00 MB")', timeout=3000)
+        page.locator("#openGeneralSettingsButton").click()
+        page.locator('button[data-trigger-click="openServiceSettingsButton"]').click()
+        page.wait_for_selector('[data-settings-pane="service"]:not([hidden])', timeout=2000)
         page.locator("#openGeneralSettingsButton").click()
         page.select_option("#themeSelect", "dark")
         assert page.evaluate("document.documentElement.dataset.theme") == "dark"

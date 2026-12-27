@@ -1225,9 +1225,119 @@
     }
     try { applyShellTheme(localStorage.getItem("axu-theme") || "light"); } catch { /* 忽略本地存储读取异常。 */ }
 
+    async function handleShellRpc(message) {
+      const requestId = message.request_id;
+      const action = message.action;
+      const payload = message.payload && typeof message.payload === "object" ? message.payload : {};
+      const reply = (ok, dataOrError) => {
+        frame.contentWindow?.postMessage(
+          ok
+            ? { type: "automation-agent.shell-rpc-result", request_id: requestId, ok: true, data: dataOrError }
+            : { type: "automation-agent.shell-rpc-result", request_id: requestId, ok: false, error: String(dataOrError || "操作失败") },
+          window.location.origin,
+        );
+      };
+      try {
+        if (action === "get_service_state") {
+          let runtimeInfo = null;
+          let backgroundSchedulerEnabled = null;
+          let autostartEnabled = null;
+          if (nativeInvoke) {
+            try { runtimeInfo = await nativeInvoke("runtime_info"); } catch { /* 忽略状态读取异常 */ }
+            try {
+              const cfg = await nativeInvoke("get_desktop_settings");
+              backgroundSchedulerEnabled = Boolean(cfg?.backgroundSchedulerEnabled);
+            } catch { /* 当前平台不支持 */ }
+            try {
+              autostartEnabled = Boolean(await nativeInvoke("get_autostart_enabled"));
+            } catch { /* 当前平台不支持 */ }
+          }
+          reply(true, {
+            hasNative: Boolean(nativeInvoke),
+            currentOrigin: currentOrigin || addressInput.value || DEFAULT_ADDRESS,
+            managedOrigin: managedRuntime?.origin || "",
+            configPath: runtimeInfo?.configPath || "",
+            logPath: runtimeInfo?.logPath || "",
+            runtimeStatus: runtimeInfo?.status || "",
+            runtimeError: runtimeInfo?.error || "",
+            backgroundSchedulerEnabled,
+            autostartEnabled,
+          });
+          return;
+        }
+        if (action === "connect_service") {
+          const raw = String(payload.address || "").trim();
+          const normalized = normalizeAddress(raw);
+          connectToService(normalized);
+          reply(true, { serviceUrl: normalized });
+          return;
+        }
+        if (action === "restart_runtime") {
+          if (!nativeInvoke) throw new Error("重启本机服务仅在桌面应用中可用。");
+          await nativeInvoke("restart_runtime");
+          await waitForManagedRuntime();
+          reply(true, { serviceUrl: currentOrigin || "" });
+          return;
+        }
+        if (action === "read_runtime_log") {
+          if (!nativeInvoke) throw new Error("查看启动日志仅在桌面应用中可用。");
+          const log = await nativeInvoke("read_runtime_log");
+          reply(true, { log: String(log || "") });
+          return;
+        }
+        if (action === "set_background_scheduler") {
+          if (!nativeInvoke) throw new Error("后台保活设置仅在桌面应用中可用。");
+          const enabled = Boolean(payload.enabled);
+          await nativeInvoke("save_desktop_settings", { backgroundSchedulerEnabled: enabled });
+          backgroundSchedulerToggle.checked = enabled;
+          await nativeInvoke("restart_runtime");
+          await waitForManagedRuntime();
+          reply(true, { enabled });
+          return;
+        }
+        if (action === "set_autostart") {
+          if (!nativeInvoke) throw new Error("开机自启设置仅在桌面应用中可用。");
+          const actual = Boolean(await nativeInvoke("set_autostart_enabled", { enabled: Boolean(payload.enabled) }));
+          autostartToggle.checked = actual;
+          reply(true, { enabled: actual });
+          return;
+        }
+        if (action === "get_model_settings") {
+          if (!nativeInvoke) {
+            reply(true, { hasNative: false });
+            return;
+          }
+          const settings = await nativeInvoke("get_model_settings");
+          reply(true, { hasNative: true, ...settings });
+          return;
+        }
+        if (action === "save_model_settings") {
+          if (!nativeInvoke) throw new Error("请在桌面应用中保存快模型配置。");
+          await nativeInvoke("save_model_settings", {
+            provider: String(payload.provider || "deepseek"),
+            model: String(payload.model || ""),
+            baseUrl: String(payload.baseUrl || ""),
+            apiKey: "",
+            fastProvider: String(payload.fastProvider || ""),
+            fastModel: String(payload.fastModel || ""),
+            fastBaseUrl: String(payload.fastBaseUrl || ""),
+          });
+          reply(true, { saved: true });
+          return;
+        }
+        reply(false, `不支持的操作：${String(action || "")}`);
+      } catch (error) {
+        reply(false, error?.message || String(error));
+      }
+    }
+
     function onWorkbenchMessage(event) {
       if (event.source !== frame.contentWindow || event.origin !== window.location.origin) return;
       const message = event.data;
+      if (message?.type === "automation-agent.shell-rpc") {
+        void handleShellRpc(message);
+        return;
+      }
       if (message?.type === "automation-agent.theme-changed") {
         applyShellTheme(message.theme);
       } else if (message?.type === "automation-agent.open-settings") {

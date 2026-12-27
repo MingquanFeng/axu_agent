@@ -1131,7 +1131,6 @@
 
     function requestWorkbenchReconnect(id = ++attemptId) {
       if (!frameLoaded || !currentOrigin) return;
-      syncWorkingDirectoryToFrame();
       clearTimeout(frameTimer);
       connectButton.disabled = true;
       connectButton.textContent = "正在连接…";
@@ -1143,6 +1142,7 @@
         service_url: currentOrigin,
         access_token: currentOrigin === managedRuntime?.origin ? managedRuntime.token : null,
       }, window.location.origin);
+      syncWorkingDirectoryToFrame();
       frameTimer = setTimeout(() => {
         if (id === attemptId) {
           setStatus("error", "工作台没有确认连接。可检查服务状态后重试；任务不会自动重发。");
@@ -1347,7 +1347,12 @@
       const message = event.data;
       if (message?.type === "automation-agent.start-dragging") {
         if (nativeInvoke) {
-          void window.__TAURI__?.window?.getCurrentWindow?.()?.startDragging?.();
+          const curWin = window.__TAURI__?.window?.getCurrentWindow?.();
+          if (curWin && typeof curWin.startDragging === "function") {
+            void curWin.startDragging();
+          } else {
+            void nativeInvoke("plugin:window|start_dragging");
+          }
         }
         return;
       }

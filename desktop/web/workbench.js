@@ -296,6 +296,7 @@ let socket = null;
 let connectPromise = null;
 let serviceOrigin = window.location.origin;
 let serviceAccessToken = null;
+let hasConnectedServiceOrigin = window.parent === window;
 let activeRunId = null;
 let threadId = null;
 let currentAssistantBubble = null;
@@ -727,9 +728,11 @@ function setWorkingDirectory(path, directories) {
   if (typeof syncOnboardingStatus === "function") syncOnboardingStatus();
   void checkSavedDirectories(savedDirectories);
   historyScope.hidden = !currentWorkingDirectory;
-  if (changed) void loadSidebarThreads();
-  void loadArtifacts();
-  void refreshPreviewServices();
+  if (hasConnectedServiceOrigin) {
+    if (changed) void loadSidebarThreads();
+    void loadArtifacts();
+    void refreshPreviewServices();
+  }
   if (socket?.readyState === WebSocket.OPEN) {
     void recoverInterruptedRepairs();
   }
@@ -4033,6 +4036,7 @@ function connect() {
       setConnection("connected", "已连接");
       void loadSidebarThreads();
       void loadArtifacts();
+      void refreshPreviewServices();
       void loadModelPresets();
       void maybeShowFirstRunOnboarding();
       void recoverInterruptedRepairs();
@@ -6403,7 +6407,9 @@ if (window.parent !== window) {
       return;
     }
     if (nextOrigin !== serviceOrigin || nextToken !== serviceAccessToken) {
-      const previousWasService = serviceOrigin && ["http:", "https:"].includes(new URL(serviceOrigin).protocol);
+      const previousWasService = hasConnectedServiceOrigin
+        && serviceOrigin
+        && ["http:", "https:"].includes(new URL(serviceOrigin).protocol);
       if (socket && socket.readyState < WebSocket.CLOSING) {
         const previousSocket = socket;
         socket = null;
@@ -6421,8 +6427,11 @@ if (window.parent !== window) {
       }
       serviceOrigin = nextOrigin;
       serviceAccessToken = nextToken;
+      hasConnectedServiceOrigin = true;
       if (savedDirectories.length) void checkSavedDirectories(savedDirectories);
       connectionHost.textContent = new URL(serviceOrigin).host;
+    } else {
+      hasConnectedServiceOrigin = true;
     }
     connect().then(() => {
       window.parent.postMessage({ type: "automation-agent.connection", request_id: requestId, connected: true }, window.location.origin);

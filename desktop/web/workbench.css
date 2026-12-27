@@ -695,6 +695,7 @@ dialog h2[tabindex="-1"]:focus { outline: none; }
 .thread-expand-more[hidden] { display: none; }
 .thread-expand-more:hover { color: #1d4ed8; background: #e8edf5; }
 .chat-panel { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; border: 1px solid #e2e8f0; border-radius: 12px; background: #fff; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03); }
+.window-drag-strip { position: fixed; top: 0; left: 0; right: 0; height: 36px; z-index: 15; background: transparent; -webkit-app-region: drag; }
 .chat-panel-toolbar { flex: 0 0 auto; height: 0; display: flex; align-items: center; justify-content: flex-end; padding: 0; background: transparent; border: 0; position: relative; }
 /* 顶部 36px 窗口栏内垂直居中：4px + 28px 按钮 + 4px = 36px，与红黄绿交通灯严格对齐 */
 .chat-panel-toolbar-right { position: fixed; top: var(--sp-1); right: 48px; height: 28px; z-index: 20; display: flex; align-items: center; gap: var(--sp-2); -webkit-app-region: no-drag; }

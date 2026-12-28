@@ -476,7 +476,7 @@ def delete_model_preset(preset_id: str) -> dict[str, Any]:
 async def switch_model(payload: ModelSwitchPayload, request: Request) -> dict[str, Any]:
     """免重启热切换当前运行模型；有活跃任务时拒绝切换。"""
     from runtime import server as server_mod
-    from agent.secrets import get_secret, is_keychain_supported, set_secret
+    from agent.secrets import delete_secret, get_secret, is_keychain_supported, set_secret
 
     run_manager = getattr(request.app.state, "run_manager", None)
     if run_manager is not None and run_manager.active():
@@ -511,45 +511,77 @@ async def switch_model(payload: ModelSwitchPayload, request: Request) -> dict[st
             "base_url": base_url,
         }
 
+    keychain_ok = is_keychain_supported()
+    prev_provider = server_mod.MODEL.provider
+    prev_model = server_mod.MODEL.model
+    prev_base_url = server_mod.MODEL.base_url or ""
+    prev_api_key = server_mod.MODEL.api_key
+    prev_env_api_key = os.environ.get("LLM_API_KEY")
+    prev_keychain_api_key = get_secret("LLM_API_KEY") if keychain_ok else None
+
     updates: dict[str, str] = {
         "LLM_PROVIDER": target["provider"],
         "LLM_MODEL": target["model"],
         "LLM_BASE_URL": target["base_url"],
     }
     resolved_key = ""
-    if preset_id and is_keychain_supported():
-        preset_key = get_secret(_secret_account(preset_id)) or get_secret(_provider_secret_account(target["provider"]))
-        if preset_key:
-            try:
-                set_secret("LLM_API_KEY", preset_key)
-            except ValueError as exc:
-                raise HTTPException(status_code=400, detail=str(exc)) from exc
-            # 清空进程级旧 Key，避免覆盖 reload_model_config 读取的新 Keychain 凭据
-            os.environ.pop("LLM_API_KEY", None)
-            updates["LLM_API_KEY"] = ""
-            resolved_key = preset_key
-    elif not preset_id and is_keychain_supported():
-        shared_key = get_secret(_provider_secret_account(target["provider"]))
-        if shared_key:
-            try:
-                set_secret("LLM_API_KEY", shared_key)
-            except ValueError as exc:
-                raise HTTPException(status_code=400, detail=str(exc)) from exc
-            os.environ.pop("LLM_API_KEY", None)
-            updates["LLM_API_KEY"] = ""
-            resolved_key = shared_key
+    if preset_id and keychain_ok:
+        resolved_key = get_secret(_secret_account(preset_id)) or get_secret(_provider_secret_account(target["provider"])) or ""
+    elif not preset_id and keychain_ok:
+        resolved_key = get_secret(_provider_secret_account(target["provider"])) or ""
 
-    if target["provider"] != "ollama" and not resolved_key:
-        fallback_key = os.getenv("LLM_API_KEY", "").strip() or (
-            get_secret("LLM_API_KEY") if is_keychain_supported() else ""
-        )
-        if not fallback_key:
+    if not resolved_key and target["provider"] != "ollama":
+        # 仅当切换前后为同一厂商时允许沿用当前生效凭据，避免跨厂商误用旧 Key 或被 .env 空值覆盖
+        if target["provider"] == prev_provider:
+            resolved_key = (
+                os.getenv("LLM_API_KEY", "").strip()
+                or (prev_keychain_api_key or "").strip()
+                or (prev_api_key or "").strip()
+            )
+        if not resolved_key:
             raise HTTPException(status_code=422, detail="请先配置并保存该模型厂商的 API Key。")
+
+    if resolved_key:
+        if keychain_ok:
+            try:
+                set_secret("LLM_API_KEY", resolved_key)
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+            # 清空进程级旧 Key，避免覆盖 reload_model_config 读取的新凭据
+            os.environ.pop("LLM_API_KEY", None)
+            updates["LLM_API_KEY"] = ""
+        else:
+            updates["LLM_API_KEY"] = resolved_key
 
     await asyncio.to_thread(server_mod._update_env_file, updates)
     try:
         await asyncio.to_thread(server_mod.reload_agent)
     except Exception as exc:
+        # 重载失败时回滚 .env、系统凭据与内存中的 MODEL，避免界面显示与实际状态不一致
+        rollback_updates: dict[str, str] = {
+            "LLM_PROVIDER": prev_provider,
+            "LLM_MODEL": prev_model,
+            "LLM_BASE_URL": prev_base_url,
+        }
+        if keychain_ok:
+            if prev_keychain_api_key:
+                try:
+                    set_secret("LLM_API_KEY", prev_keychain_api_key)
+                except ValueError:
+                    pass
+            else:
+                delete_secret("LLM_API_KEY")
+        if prev_env_api_key is None:
+            os.environ.pop("LLM_API_KEY", None)
+        else:
+            os.environ["LLM_API_KEY"] = prev_env_api_key
+        if "LLM_API_KEY" in updates:
+            rollback_updates["LLM_API_KEY"] = "" if keychain_ok else (prev_env_api_key or "")
+        await asyncio.to_thread(server_mod._update_env_file, rollback_updates)
+        object.__setattr__(server_mod.MODEL, "provider", prev_provider)
+        object.__setattr__(server_mod.MODEL, "model", prev_model)
+        object.__setattr__(server_mod.MODEL, "base_url", prev_base_url)
+        object.__setattr__(server_mod.MODEL, "api_key", prev_api_key)
         raise HTTPException(
             status_code=422,
             detail=f"切换模型失败，请检查模型名称、Base URL 与 API Key 是否有效（{type(exc).__name__}）。",

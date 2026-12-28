@@ -36,29 +36,29 @@
   </header>
 
   <main class="chat-app">
-    <div class="window-drag-strip" data-tauri-drag-region aria-hidden="true"></div>
-    <div class="win-title-brand" aria-hidden="true">
-      <img src="./assets/axu-agent-logo.png" alt="">
-      <span>阿序</span>
-    </div>
-    <button type="button" class="panel-toggle-btn sidebar-collapse-btn" id="sidebarToggleButton" aria-expanded="true" aria-label="收起侧边栏" title="收起侧边栏">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M9.5 4.5v15"/><rect x="3.5" y="4.5" width="6" height="15" rx="2.5" class="panel-toggle-fill"/></svg>
-    </button>
-    <button type="button" class="panel-toggle-btn rail-drawer-toggle" id="railToggleButton" aria-expanded="false" aria-controls="assistantRail" aria-label="交付与文件" title="交付与文件">
-      <span class="rail-drawer-dot" id="railDrawerDot" aria-hidden="true"></span>
-      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M14.5 4.5v15"/></svg>
-    </button>
-    <div class="win-window-controls" id="winWindowControls" aria-label="窗口控制">
-      <button type="button" class="win-ctrl-btn" id="winMinBtn" aria-label="最小化" title="最小化">
-        <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 6h8"/></svg>
-      </button>
-      <button type="button" class="win-ctrl-btn" id="winMaxBtn" aria-label="最大化" title="最大化">
-        <svg viewBox="0 0 12 12" aria-hidden="true"><rect x="2.2" y="2.2" width="7.6" height="7.6" rx="1"/></svg>
-      </button>
-      <button type="button" class="win-ctrl-btn win-ctrl-close" id="winCloseBtn" aria-label="关闭" title="关闭">
-        <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg>
-      </button>
-    </div>
+    <header class="window-titlebar" id="windowTitlebar">
+      <div class="window-titlebar-left">
+        <div class="win-title-brand" aria-hidden="true">
+          <img src="./assets/axu-agent-logo.png" alt="">
+          <span>阿序</span>
+        </div>
+        <button type="button" class="panel-toggle-btn sidebar-collapse-btn" id="sidebarToggleButton" aria-expanded="true" aria-label="收起侧边栏" title="收起侧边栏">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M9.5 4.5v15"/><rect x="3.5" y="4.5" width="6" height="15" rx="2.5" class="panel-toggle-fill"/></svg>
+        </button>
+      </div>
+      <div class="window-drag-strip" data-tauri-drag-region aria-hidden="true"></div>
+      <div class="win-window-controls" id="winWindowControls" aria-label="窗口控制">
+        <button type="button" class="win-ctrl-btn" id="winMinBtn" aria-label="最小化" title="最小化">
+          <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 6h8"/></svg>
+        </button>
+        <button type="button" class="win-ctrl-btn" id="winMaxBtn" aria-label="最大化" title="最大化">
+          <svg viewBox="0 0 12 12" aria-hidden="true"><rect x="2.2" y="2.2" width="7.6" height="7.6" rx="1"/></svg>
+        </button>
+        <button type="button" class="win-ctrl-btn win-ctrl-close" id="winCloseBtn" aria-label="关闭" title="关闭">
+          <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg>
+        </button>
+      </div>
+    </header>
     <aside class="sidebar" aria-label="主导航">
       <nav class="side-nav">
         <button class="nav-item new-chat" id="newChatButton" type="button" aria-label="新会话" title="新会话">
@@ -108,7 +108,12 @@
 
     <section class="conversation-column" id="conversation">
       <section class="panel chat-panel" aria-label="Agent 聊天">
-        <div class="chat-panel-toolbar" data-tauri-drag-region>
+        <div class="chat-panel-toolbar" id="chatSessionHeader">
+          <div class="chat-session-meta">
+            <span class="chat-session-workspace" id="chatSessionWorkspace" title="当前工作目录" hidden></span>
+            <span class="chat-session-sep" id="chatSessionSep" aria-hidden="true" hidden>/</span>
+            <span class="chat-session-title" id="chatSessionTitle" title="新会话">新会话</span>
+          </div>
           <div class="chat-panel-toolbar-right">
             <div class="preview-service-pill" id="previewServiceBar" hidden>
               <span class="preview-service-dot" aria-hidden="true"></span>
@@ -116,6 +121,10 @@
               <a class="preview-service-open" id="previewServiceOpen" href="#" target="_blank" rel="noopener">打开</a>
               <button type="button" class="preview-service-stop" id="previewServiceStop">停止</button>
             </div>
+            <button type="button" class="panel-toggle-btn rail-drawer-toggle" id="railToggleButton" aria-expanded="false" aria-controls="assistantRail" aria-label="交付与文件" title="交付与文件">
+              <span class="rail-drawer-dot" id="railDrawerDot" aria-hidden="true"></span>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M14.5 4.5v15"/></svg>
+            </button>
           </div>
         </div>
         <div class="messages empty-state" id="messages" aria-live="polite" aria-relevant="additions text">

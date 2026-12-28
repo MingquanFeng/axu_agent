@@ -56,6 +56,7 @@ struct RuntimeState {
     started_at: Mutex<Instant>,
     exited: AtomicBool,
     stopping: AtomicBool,
+    quitting: AtomicBool,
     background_scheduler_enabled: AtomicBool,
 }
 
@@ -1070,6 +1071,7 @@ fn create_runtime_state(app: &tauri::AppHandle) -> Result<Arc<RuntimeState>, Str
         started_at: Mutex::new(Instant::now()),
         exited: AtomicBool::new(false),
         stopping: AtomicBool::new(false),
+        quitting: AtomicBool::new(false),
         background_scheduler_enabled: AtomicBool::new(
             effective_scheduler_enabled(
                 read_desktop_settings_file(&app_home).background_scheduler_enabled,
@@ -1383,7 +1385,10 @@ fn send_system_notification(title: String, body: String) -> Result<(), String> {
 }
 
 fn spawn_quit(app_handle: tauri::AppHandle, state: Arc<RuntimeState>) {
-    if !state.stopping.swap(true, Ordering::AcqRel) {
+    if !state.quitting.swap(true, Ordering::AcqRel) {
+        if let Some(window) = app_handle.get_webview_window("main") {
+            let _ = window.hide();
+        }
         thread::spawn(move || {
             stop_runtime(&state);
             app_handle.exit(0);

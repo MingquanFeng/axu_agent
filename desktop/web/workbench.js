@@ -274,6 +274,9 @@ const taskProgressTrack = $("#taskProgressTrack");
 const sidebarToggleButton = $("#sidebarToggleButton");
 const railToggleButton = $("#railToggleButton");
 const railCloseButton = $("#railCloseButton");
+const chatSessionWorkspace = $("#chatSessionWorkspace");
+const chatSessionSep = $("#chatSessionSep");
+const chatSessionTitle = $("#chatSessionTitle");
 const previewServiceBar = $("#previewServiceBar");
 const previewServiceLabel = $("#previewServiceLabel");
 const previewServiceOpen = $("#previewServiceOpen");
@@ -305,6 +308,7 @@ let serviceAccessToken = null;
 let hasConnectedServiceOrigin = window.parent === window;
 let activeRunId = null;
 let threadId = null;
+let currentThreadTitle = "";
 let currentAssistantBubble = null;
 let currentTask = null;
 const recentTasks = [];
@@ -814,6 +818,7 @@ function setWorkingDirectory(path, directories) {
   sidebarProject.hidden = !hasActiveProject;
   sidebarProjectName.textContent = hasActiveProject ? directoryName : "项目";
   sidebarProjectName.title = hasActiveProject ? currentWorkingDirectory : "当前项目";
+  updateChatSessionHeader();
   renderSavedDirectoryLists();
   if (typeof syncOnboardingStatus === "function") syncOnboardingStatus();
   void checkSavedDirectories(savedDirectories);
@@ -1025,19 +1030,50 @@ sidebarToggleButton?.addEventListener("click", () => {
   setSidebarCollapsed(!collapsed);
 });
 
+function updateChatSessionHeader(titleOverride) {
+  if (typeof titleOverride === "string") currentThreadTitle = titleOverride.trim();
+  const hasWorkspace = Boolean(currentWorkingDirectory);
+  const workspaceName = hasWorkspace ? directoryLabel(currentWorkingDirectory) : "";
+  if (chatSessionWorkspace) {
+    chatSessionWorkspace.textContent = workspaceName;
+    chatSessionWorkspace.title = currentWorkingDirectory || "当前工作目录";
+    chatSessionWorkspace.hidden = !hasWorkspace;
+  }
+  if (chatSessionSep) chatSessionSep.hidden = !hasWorkspace;
+  const displayTitle = currentThreadTitle || "新会话";
+  if (chatSessionTitle) {
+    chatSessionTitle.textContent = displayTitle;
+    chatSessionTitle.title = displayTitle;
+  }
+}
+
 (() => {
-  const getCurrentWindow = window.__TAURI__?.window?.getCurrentWindow;
-  const isWindowsDesktop = Boolean(getCurrentWindow) && /Windows/i.test(navigator.userAgent || "");
+  const isTauriDesktop = Boolean(
+    window.__TAURI__?.core?.invoke || window.parent?.__TAURI__?.core?.invoke
+  );
+  const isWindowsDesktop = isTauriDesktop && /Windows/i.test(navigator.userAgent || "");
   if (!isWindowsDesktop) return;
   document.documentElement.classList.add("platform-windows");
-  const appWindow = getCurrentWindow();
-  document.getElementById("winMinBtn")?.addEventListener("click", () => void appWindow.minimize());
-  document.getElementById("winMaxBtn")?.addEventListener("click", () => void appWindow.toggleMaximize());
-  document.getElementById("winCloseBtn")?.addEventListener("click", () => {
+  const sendWindowAction = (action) => {
+    if (window.parent !== window) {
+      window.parent.postMessage({ type: "axu-agent.window-control", action }, window.location.origin);
+      return;
+    }
     const tauriInvoke = window.__TAURI__?.core?.invoke;
-    if (tauriInvoke) void tauriInvoke("request_quit");
-    else void appWindow.close();
-  });
+    const appWindow = window.__TAURI__?.window?.getCurrentWindow?.();
+    if (action === "close") {
+      if (typeof tauriInvoke === "function") void tauriInvoke("request_quit");
+      else void appWindow?.close();
+    } else if (action === "minimize") {
+      void appWindow?.minimize();
+    } else if (action === "toggle-maximize") {
+      void appWindow?.toggleMaximize();
+    }
+  };
+  document.getElementById("winMinBtn")?.addEventListener("click", () => sendWindowAction("minimize"));
+  document.getElementById("winMaxBtn")?.addEventListener("click", () => sendWindowAction("toggle-maximize"));
+  document.getElementById("winCloseBtn")?.addEventListener("click", () => sendWindowAction("close"));
+  document.querySelector(".window-drag-strip")?.addEventListener("dblclick", () => sendWindowAction("toggle-maximize"));
 })();
 
 railToggleButton?.addEventListener("click", () => {
@@ -1641,6 +1677,9 @@ async function patchThreadMeta(targetThreadId, payload) {
     body: payload,
   });
   if (!response.ok) throw await apiError(response, "更新会话信息失败");
+  if (targetThreadId === threadId && typeof payload?.title === "string") {
+    updateChatSessionHeader(payload.title);
+  }
   await Promise.all([loadSidebarThreads(), isHistoryPaneOpen() ? loadThreadHistory(true) : Promise.resolve()]);
 }
 
@@ -1788,6 +1827,12 @@ async function loadSidebarThreads({ reset = true, silent = false } = {}) {
     sidebarHasMoreThreads = hasMore;
     const visibleThreads = payload.threads.slice(0, sidebarThreadLimit);
     sidebarThreadList.replaceChildren(...visibleThreads.map(renderSidebarThread));
+    if (threadId) {
+      const matchedThread = payload.threads.find((item) => item && item.thread_id === threadId);
+      if (matchedThread && typeof matchedThread.title === "string" && matchedThread.title.trim()) {
+        updateChatSessionHeader(matchedThread.title);
+      }
+    }
     sidebarThreadStatus.textContent = visibleThreads.length ? "" : "还没有已保存的会话";
     if (sidebarThreadExpandButton) {
       if (hasMore) {
@@ -2368,6 +2413,7 @@ async function recoverThread(run, scope = "current") {
     const snapshot = await response.json();
     if (request !== recoveryRequest) return false;
     threadId = snapshot.thread_id || run.thread_id;
+    updateChatSessionHeader(run.title || snapshot.title || run.instruction || "");
     activeRunId = null;
     currentTask = null;
     currentAssistantBubble = null;
@@ -4284,6 +4330,7 @@ form.addEventListener("submit", async (submitEvent) => {
   const attachmentPaths = sendingAttachments.map((item) => item.path);
 
   addMessage("user", "你", instruction);
+  if (!currentThreadTitle) updateChatSessionHeader(compactThreadTitle(instruction, 48));
   lastUserInstruction = instruction;
   lastUserAttachments = attachmentPaths;
   beginRecentTask(instruction);
@@ -4341,6 +4388,7 @@ newChatButton.addEventListener("click", () => {
   recoveryRequest++;
   sidebarThreadList.querySelector(".active")?.classList.remove("active");
   threadId = null;
+  updateChatSessionHeader("");
   activeRunId = null;
   currentTask = null;
   currentAssistantBubble = null;

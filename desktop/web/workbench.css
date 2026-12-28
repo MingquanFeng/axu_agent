@@ -318,10 +318,6 @@ main.chat-app {
   gap: 0; align-items: stretch; position: relative; overflow: hidden;
   background: #f3f5f8;
 }
-main.chat-app::before {
-  content: ""; position: fixed; top: 0; left: 0; right: 0; height: 36px;
-  z-index: 10; -webkit-app-region: drag; pointer-events: auto;
-}
 .sidebar, .assistant-rail, .chat-panel {
   min-width: 0; border: 0; border-radius: 0;
   background: transparent; box-shadow: none; backdrop-filter: none;
@@ -745,37 +741,67 @@ dialog h2[tabindex="-1"]:focus { outline: none; }
 .thread-expand-more[hidden] { display: none; }
 .thread-expand-more:hover { color: #1d4ed8; background: #e8edf5; }
 .chat-panel { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; border: 1px solid #e2e8f0; border-radius: 12px; background: #fff; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03); }
-.window-drag-strip { position: fixed; top: 0; left: 0; right: 0; height: 36px; z-index: 15; background: transparent; -webkit-app-region: drag; }
-.chat-panel-toolbar { flex: 0 0 auto; height: 0; display: flex; align-items: center; justify-content: flex-end; padding: 0; background: transparent; border: 0; position: relative; }
-/* 顶部 36px 窗口栏内垂直居中：4px + 28px 按钮 + 4px = 36px，与红黄绿交通灯严格对齐 */
-.chat-panel-toolbar-right { position: fixed; top: var(--sp-1); right: 48px; height: 28px; z-index: 20; display: flex; align-items: center; gap: var(--sp-2); -webkit-app-region: no-drag; }
-.sidebar-collapse-btn { position: fixed; top: var(--sp-1); left: 80px; z-index: 20; -webkit-app-region: no-drag; }
-.rail-drawer-toggle { position: fixed; top: var(--sp-1); right: var(--sp-3); z-index: 20; -webkit-app-region: no-drag; display: inline-flex; align-items: center; justify-content: center; }
+/* 顶部 36px 非重叠 Flex 窗口栏：左按钮区 / 中拖拽区 / 右窗口控制区彼此互斥，彻底避免拖拽区覆盖点击 */
+.window-titlebar {
+  position: fixed; top: 0; left: 0; right: 0; height: 36px; z-index: 25;
+  display: flex; align-items: center; background: transparent;
+}
+.window-titlebar-left {
+  flex: 0 0 auto; height: 100%; display: flex; align-items: center;
+  padding-left: 80px; -webkit-app-region: no-drag;
+}
+.window-drag-strip {
+  flex: 1 1 auto; height: 100%; min-width: 24px;
+  background: transparent; -webkit-app-region: drag;
+}
+.sidebar-collapse-btn { flex: 0 0 auto; -webkit-app-region: no-drag; }
 .win-title-brand,
 .win-window-controls { display: none; }
-html.platform-windows main.chat-app::before,
-html.platform-windows .window-drag-strip { left: 112px; right: 176px; }
+html.platform-windows .window-titlebar-left { padding-left: 14px; gap: 10px; }
 html.platform-windows .win-title-brand {
-  position: fixed; top: 0; left: 14px; height: 36px; z-index: 20;
   display: inline-flex; align-items: center; gap: 8px;
   color: #334155; font-size: 12px; font-weight: 650; pointer-events: none; user-select: none;
 }
 html.platform-windows .win-title-brand img { width: 18px; height: 18px; border-radius: 5px; object-fit: cover; }
-html.platform-windows .sidebar-collapse-btn { left: 76px; }
 html.platform-windows .win-window-controls {
-  position: fixed; top: 0; right: 0; height: 36px; z-index: 25;
+  flex: 0 0 auto; height: 36px;
   display: flex; align-items: stretch; -webkit-app-region: no-drag;
 }
 html.platform-windows .win-ctrl-btn {
   width: 44px; height: 36px; border: 0; padding: 0; background: transparent;
   color: #475569; display: inline-flex; align-items: center; justify-content: center;
-  transition: background .12s, color .12s;
+  cursor: pointer; transition: background .12s, color .12s; -webkit-app-region: no-drag;
 }
 html.platform-windows .win-ctrl-btn:hover { background: #e2e8f0; color: #0f172a; }
 html.platform-windows .win-ctrl-btn.win-ctrl-close:hover { background: #e81123; color: #fff; }
-html.platform-windows .win-ctrl-btn svg { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 1.35; stroke-linecap: round; stroke-linejoin: round; }
-html.platform-windows .rail-drawer-toggle { right: 144px; }
-html.platform-windows .chat-panel-toolbar-right { right: 180px; }
+html.platform-windows .win-ctrl-btn svg { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 1.35; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+/* 主对话卡片顶部会话信息栏（42px，浅色底边框分隔） */
+.chat-panel-toolbar {
+  flex: 0 0 auto; height: 42px; display: flex; align-items: center; justify-content: space-between;
+  gap: var(--sp-3); padding: 0 var(--sp-3) 0 var(--sp-4);
+  background: transparent; border-bottom: 1px solid #eef2f7; position: relative;
+}
+.chat-session-meta {
+  min-width: 0; flex: 1 1 auto; display: flex; align-items: center; gap: 6px;
+  font-size: 12.5px; line-height: 1.4; overflow: hidden;
+}
+.chat-session-workspace {
+  flex: 0 1 auto; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: #64748b; font-weight: 550;
+}
+.chat-session-workspace[hidden],
+.chat-session-sep[hidden] { display: none; }
+.chat-session-sep { flex: 0 0 auto; color: #cbd5e1; user-select: none; }
+.chat-session-title {
+  min-width: 0; flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: #0f172a; font-weight: 600;
+}
+.chat-panel-toolbar-right {
+  flex: 0 0 auto; display: flex; align-items: center; gap: var(--sp-2);
+}
+.rail-drawer-toggle {
+  position: relative; flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center;
+}
 main.chat-app[data-sidebar-collapsed="true"] .sidebar-collapse-btn .panel-toggle-fill { opacity: 0; }
 .panel-toggle-btn { width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid transparent; border-radius: 8px; padding: 0; background: transparent; color: #64748b; cursor: pointer; transition: background .15s, border-color .15s, color .15s; }
 .panel-toggle-btn:hover { background: #e8edf5; border-color: #cbd5e1; color: var(--ink); }
@@ -1206,6 +1232,14 @@ html[data-theme="dark"] .execution-todo[data-state="in_progress"] .execution-tod
 html[data-theme="dark"] .execution-todo[data-state="completed"] .execution-todo-copy span { color: #8392a8; }
 html[data-theme="dark"] .rail-drawer-toggle { background: #223044; border-color: var(--line); color: var(--ink-soft); }
 html[data-theme="dark"] .rail-drawer-toggle:hover { background: #2a3b52; color: var(--ink); }
+html[data-theme="dark"] .chat-panel-toolbar { border-bottom-color: #2c3c54; }
+html[data-theme="dark"] .chat-session-workspace { color: var(--muted); }
+html[data-theme="dark"] .chat-session-sep { color: #475569; }
+html[data-theme="dark"] .chat-session-title { color: var(--ink); }
+html[data-theme="dark"] .win-title-brand { color: #cbd5e1; }
+html[data-theme="dark"] .win-ctrl-btn { color: #94a3b8; }
+html[data-theme="dark"] .win-ctrl-btn:hover { background: #263752; color: #f8fafc; }
+html[data-theme="dark"] .win-ctrl-btn.win-ctrl-close:hover { background: #e81123; color: #fff; }
 html[data-theme="dark"] .approval-actions { background: #3b3025; border-color: #745537; }
 html[data-theme="dark"] .approval-title, html[data-theme="dark"] .approval-risk,
 html[data-theme="dark"] .approval-args summary { color: #f5ce95; }

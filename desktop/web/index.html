@@ -1356,6 +1356,25 @@
         }
         return;
       }
+      if (message?.type === "axu-agent.window-control") {
+        const curWin = window.__TAURI__?.window?.getCurrentWindow?.();
+        if (message.action === "minimize") {
+          if (curWin && typeof curWin.minimize === "function") void curWin.minimize();
+          else if (nativeInvoke) void nativeInvoke("plugin:window|minimize");
+        } else if (message.action === "toggle-maximize") {
+          if (curWin && typeof curWin.toggleMaximize === "function") void curWin.toggleMaximize();
+          else if (nativeInvoke) void nativeInvoke("plugin:window|toggle_maximize");
+        } else if (message.action === "close") {
+          if (nativeInvoke) {
+            void nativeInvoke("request_quit").catch(() => {
+              if (curWin && typeof curWin.close === "function") void curWin.close();
+            });
+          } else if (curWin && typeof curWin.close === "function") {
+            void curWin.close();
+          }
+        }
+        return;
+      }
       if (message?.type === "axu-agent.shell-rpc") {
         void handleShellRpc(message);
         return;

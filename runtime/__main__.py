@@ -149,7 +149,9 @@ def main(*, desktop_credentials: tuple[str, str] | None = None) -> None:
     # 对 config.py 来说就是重新读一遍环境变量。
     import importlib
 
-    importlib.reload(agent.config)
+    # 原地刷新 MODEL / FAST_MODEL / RUNTIME 单例，避免 importlib.reload(agent.config)
+    # 生成新对象后导致 agent.graph.MODEL 等早期绑定与 config.MODEL 分裂。
+    agent.config.reload_model_config()
 
     # --------------------------------------------------------
     # 3. 分派子命令

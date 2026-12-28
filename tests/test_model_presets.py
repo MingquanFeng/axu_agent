@@ -373,3 +373,13 @@ def test_update_env_file_deduplicates_keys(tmp_path, monkeypatch):
     server_mod._update_env_file({"LLM_PROVIDER": "mimo", "LLM_MODEL": "mimo-v2.6-flash"})
     lines = [l for l in env_file.read_text(encoding="utf-8").splitlines() if l.startswith("LLM_MODEL=")]
     assert lines == ["LLM_MODEL=mimo-v2.6-flash"]
+
+
+def test_model_singleton_shared_across_agent_and_graph():
+    import agent as agent_pkg
+    from agent import graph as graph_mod
+
+    assert agent_pkg.MODEL is config_mod.MODEL
+    assert graph_mod.MODEL is config_mod.MODEL
+    assert agent_pkg.RUNTIME is config_mod.RUNTIME
+    assert graph_mod.RUNTIME is config_mod.RUNTIME

@@ -1456,9 +1456,9 @@ pub fn run() {
                         let _ = window.hide();
                         state.log("窗口已隐藏至系统托盘，后台定时调度保持运行。");
                     } else {
+                        api.prevent_close();
                         let _ = window.hide();
                         stop_runtime(state.inner());
-                        #[cfg(windows)]
                         window.app_handle().exit(0);
                     }
                 }

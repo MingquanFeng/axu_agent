@@ -557,6 +557,9 @@ async def switch_model(payload: ModelSwitchPayload, request: Request) -> dict[st
     try:
         await asyncio.to_thread(server_mod.reload_agent)
     except Exception as exc:
+        import logging
+
+        logging.getLogger(__name__).exception("切换模型失败（provider=%s, model=%s）", target["provider"], target["model"])
         # 重载失败时回滚 .env、系统凭据与内存中的 MODEL，避免界面显示与实际状态不一致
         rollback_updates: dict[str, str] = {
             "LLM_PROVIDER": prev_provider,

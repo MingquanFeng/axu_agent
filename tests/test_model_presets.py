@@ -216,6 +216,8 @@ def test_provider_shared_config_and_latest_fetch_order(isolated_model_env, monke
     assert captured_build["model_provider"] == "openai"
     assert captured_build["base_url"] == "http://127.0.0.1:11434/v1"
     assert captured_build["api_key"] == "ollama"
+    with pytest.raises(ValueError, match="未配置模型名称"):
+        config_mod.ModelConfig(provider="mimo", model="", api_key="sk-mimo").build()
     presets = client.get("/model/presets").json()["items"]
     assert [p["model"] for p in presets if p["provider"] == "mimo"] == [
         "mimo-v2.6-flash",

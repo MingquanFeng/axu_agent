@@ -278,6 +278,9 @@ class ModelConfig:
         # 在方法内部导入，只有调用 build() 时才加载。
         from langchain.chat_models import init_chat_model
 
+        if not str(self.model or "").strip():
+            raise ValueError("未配置模型名称（LLM_MODEL 为空），请先在设置中配置并选择模型。")
+
         # 除 deepseek 原生驱动外，国内外热门厂商及自定义端点均统一走 OpenAI 兼容接口。
         is_native_deepseek = self.provider == "deepseek"
         effective_provider = "deepseek" if is_native_deepseek else "openai"

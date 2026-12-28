@@ -1294,34 +1294,12 @@ fn stop_runtime(state: &RuntimeState) {
         return;
     };
 
-    let runtime = state.info();
-    let service_running = health_check(&runtime.service_url, &runtime.readiness);
-    if state.exited.load(Ordering::Acquire) && !service_running {
-        return;
-    }
-
-    state.stopping.store(true, Ordering::Release);
-    {
-        let mut info = state.info.lock().expect("runtime info mutex poisoned");
-        info.status = "stopping".into();
-        info.error = None;
-    }
-    state.log("正在有序停止 Agent 服务。");
-
-    #[cfg(unix)]
-    let pid = child.pid() as libc::pid_t;
-    #[cfg(not(unix))]
-    let pid_num = child.pid();
-    // PyInstaller one-file mode can keep the server in a child process, so
-    // signal the dedicated process group created for this sidecar.
-    #[cfg(unix)]
-    unsafe {
-        libc::kill(-pid, libc::SIGTERM);
-    }
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let pid_num = child.pid();
+        state.stopping.store(true, Ordering::Release);
         let _ = child.kill();
         let _ = std::process::Command::new("taskkill")
             .args(["/PID", &pid_num.to_string(), "/T", "/F"])
@@ -1335,6 +1313,27 @@ fn stop_runtime(state: &RuntimeState) {
 
     #[cfg(unix)]
     {
+        let runtime = state.info();
+        let service_running = health_check(&runtime.service_url, &runtime.readiness);
+        if state.exited.load(Ordering::Acquire) && !service_running {
+            return;
+        }
+
+        state.stopping.store(true, Ordering::Release);
+        {
+            let mut info = state.info.lock().expect("runtime info mutex poisoned");
+            info.status = "stopping".into();
+            info.error = None;
+        }
+        state.log("正在有序停止 Agent 服务。");
+
+        let pid = child.pid() as libc::pid_t;
+        // PyInstaller one-file mode can keep the server in a child process, so
+        // signal the dedicated process group created for this sidecar.
+        unsafe {
+            libc::kill(-pid, libc::SIGTERM);
+        }
+
         let deadline = Instant::now() + Duration::from_millis(800);
         while !state.exited.load(Ordering::Acquire) && Instant::now() < deadline {
             thread::sleep(Duration::from_millis(40));
@@ -1459,6 +1458,8 @@ pub fn run() {
                     } else {
                         let _ = window.hide();
                         stop_runtime(state.inner());
+                        #[cfg(windows)]
+                        window.app_handle().exit(0);
                     }
                 }
             }

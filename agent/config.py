@@ -41,10 +41,10 @@ _APP_HOME_VALUE = os.getenv("AUTOMATION_AGENT_HOME", "").strip()
 APP_HOME = Path(_APP_HOME_VALUE).expanduser().resolve() if _APP_HOME_VALUE else None
 
 if APP_HOME is None:
-    load_dotenv(override=True)
+    load_dotenv(override=True, encoding="utf-8-sig")
 else:
     APP_HOME.mkdir(parents=True, exist_ok=True)
-    load_dotenv(dotenv_path=APP_HOME / ".env", override=True)
+    load_dotenv(dotenv_path=APP_HOME / ".env", override=True, encoding="utf-8-sig")
 
 # 命令行覆盖通道的键名前缀。
 #
@@ -610,10 +610,10 @@ def disabled_tool_names() -> frozenset[str]:
 def reload_runtime_config() -> RuntimeConfig:
     """从 .env 重新加载 RUNTIME 配置并原地刷新全局单例。"""
     if APP_HOME is None:
-        load_dotenv(override=True)
+        load_dotenv(override=True, encoding="utf-8-sig")
     else:
         APP_HOME.mkdir(parents=True, exist_ok=True)
-        load_dotenv(dotenv_path=APP_HOME / ".env", override=True)
+        load_dotenv(dotenv_path=APP_HOME / ".env", override=True, encoding="utf-8-sig")
     fresh = RuntimeConfig()
     for field_name in RuntimeConfig.__dataclass_fields__:
         object.__setattr__(RUNTIME, field_name, getattr(fresh, field_name))
@@ -623,10 +623,10 @@ def reload_runtime_config() -> RuntimeConfig:
 def reload_model_config() -> ModelConfig:
     """从 .env 与系统凭据重新加载模型配置，并原地刷新全局 MODEL、FAST_MODEL 与 RUNTIME。"""
     if APP_HOME is None:
-        load_dotenv(override=True)
+        load_dotenv(override=True, encoding="utf-8-sig")
     else:
         APP_HOME.mkdir(parents=True, exist_ok=True)
-        load_dotenv(dotenv_path=APP_HOME / ".env", override=True)
+        load_dotenv(dotenv_path=APP_HOME / ".env", override=True, encoding="utf-8-sig")
     fresh = ModelConfig()
     for field_name in ModelConfig.__dataclass_fields__:
         object.__setattr__(MODEL, field_name, getattr(fresh, field_name))

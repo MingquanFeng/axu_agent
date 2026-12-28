@@ -344,24 +344,27 @@ def _env_file_path() -> Path:
 
 
 def _update_env_file(updates: dict[str, str]) -> None:
-    """原子更新 .env 中指定键，保留未涉及的现有配置（含 API Key）。"""
+    """原子更新 .env 中指定键（自动去重同名键），保留未涉及的现有配置。"""
     import os
 
     env_path = _env_file_path()
     env_path.parent.mkdir(parents=True, exist_ok=True)
-    lines = env_path.read_text(encoding="utf-8").splitlines() if env_path.is_file() else []
-    remaining = dict(updates)
+    lines = env_path.read_text(encoding="utf-8-sig").splitlines() if env_path.is_file() else []
+    seen_updated: set[str] = set()
     out: list[str] = []
     for line in lines:
         stripped = line.strip()
         if "=" in stripped and not stripped.startswith("#"):
             key = stripped.split("=", 1)[0].strip()
-            if key in remaining:
-                out.append(f"{key}={remaining.pop(key)}")
+            if key in updates:
+                if key not in seen_updated:
+                    out.append(f"{key}={updates[key]}")
+                    seen_updated.add(key)
                 continue
         out.append(line)
-    for key, val in remaining.items():
-        out.append(f"{key}={val}")
+    for key, val in updates.items():
+        if key not in seen_updated:
+            out.append(f"{key}={val}")
     tmp = env_path.with_name(f".env.{os.getpid()}.tmp")
     tmp.write_text("\n".join(out) + "\n", encoding="utf-8")
     os.replace(tmp, env_path)

@@ -364,3 +364,12 @@ def test_switch_model_missing_key_and_delete_active_provider_do_not_500(isolated
     assert deleted_active.status_code == 200
     assert deleted_active.json() == {"removed": "deepseek", "ok": True}
     assert "LLM_API_KEY" not in secrets
+
+
+def test_update_env_file_deduplicates_keys(tmp_path, monkeypatch):
+    env_file = tmp_path / ".env"
+    env_file.write_text("LLM_MODEL=\nLLM_PROVIDER=openai\nLLM_MODEL=\n", encoding="utf-8-sig")
+    monkeypatch.setattr(server_mod, "_env_file_path", lambda: env_file)
+    server_mod._update_env_file({"LLM_PROVIDER": "mimo", "LLM_MODEL": "mimo-v2.6-flash"})
+    lines = [l for l in env_file.read_text(encoding="utf-8").splitlines() if l.startswith("LLM_MODEL=")]
+    assert lines == ["LLM_MODEL=mimo-v2.6-flash"]

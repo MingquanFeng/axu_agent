@@ -4891,7 +4891,23 @@ function buildProviderBody(entry, { rerender, onSaved } = {}) {
       const saved = await saveModelPaneProvider(entry);
       const firstModel = (saved?.models || entry.models || []).find(Boolean) || "";
       if (!modelPaneActiveInfo.model && firstModel && (saved?.has_api_key || entry.provider === "ollama")) {
-        await activateModelPaneSlot(entry, firstModel);
+        const switchResp = await serviceFetch("/model/switch", {
+          method: "POST",
+          body: {
+            provider: entry.provider,
+            model: firstModel,
+            base_url: saved?.base_url ?? entry.base_url ?? "",
+          },
+        });
+        const switchData = await switchResp.json().catch(() => ({}));
+        if (!switchResp.ok) throw new Error(switchData.detail || `切换模型失败（HTTP ${switchResp.status}）`);
+        modelPaneActiveInfo = {
+          provider: switchData.provider,
+          model: switchData.model,
+          base_url: switchData.base_url || "",
+        };
+        void loadModelPresets();
+        setModelPaneStatus("saved", `已保存并设为当前模型：${switchData.model}（${entry.name}）`);
       } else {
         setModelPaneStatus("saved", `已保存「${entry.name}」的共用配置和 ${(entry.models || []).length} 个模型卡槽。`);
       }

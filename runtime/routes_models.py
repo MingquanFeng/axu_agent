@@ -585,9 +585,11 @@ async def switch_model(payload: ModelSwitchPayload, request: Request) -> dict[st
         object.__setattr__(server_mod.MODEL, "model", prev_model)
         object.__setattr__(server_mod.MODEL, "base_url", prev_base_url)
         object.__setattr__(server_mod.MODEL, "api_key", prev_api_key)
+        reason_brief = str(exc).splitlines()[0][:120] if str(exc) else ""
+        detail_suffix = f"{type(exc).__name__}: {reason_brief}" if reason_brief else type(exc).__name__
         raise HTTPException(
             status_code=422,
-            detail=f"切换模型失败，请检查模型名称、Base URL 与 API Key 是否有效（{type(exc).__name__}）。",
+            detail=f"切换模型失败，请检查模型名称、Base URL 与 API Key 是否有效（{detail_suffix}）。",
         ) from exc
     return {
         "status": "ok",

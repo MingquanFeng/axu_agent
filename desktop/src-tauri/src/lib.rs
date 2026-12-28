@@ -1322,34 +1322,32 @@ fn stop_runtime(state: &RuntimeState) {
     {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let _ = child.kill();
         let _ = std::process::Command::new("taskkill")
             .args(["/PID", &pid_num.to_string(), "/T", "/F"])
             .creation_flags(CREATE_NO_WINDOW)
-            .output();
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn();
+        state.exited.store(true, Ordering::Release);
+        return;
     }
 
-    let deadline = Instant::now() + Duration::from_millis(800);
-    while !state.exited.load(Ordering::Acquire) && Instant::now() < deadline {
-        thread::sleep(Duration::from_millis(40));
-    }
-    if !state.exited.load(Ordering::Acquire)
-        || health_check(&runtime.service_url, &runtime.readiness)
+    #[cfg(unix)]
     {
-        state.log("Agent 服务未在 3 秒内退出，正在终止 sidecar 进程组。");
-        #[cfg(unix)]
-        unsafe {
-            libc::kill(-pid, libc::SIGKILL);
+        let deadline = Instant::now() + Duration::from_millis(800);
+        while !state.exited.load(Ordering::Acquire) && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(40));
         }
-        #[cfg(windows)]
+        if !state.exited.load(Ordering::Acquire)
+            || health_check(&runtime.service_url, &runtime.readiness)
         {
-            use std::os::windows::process::CommandExt;
-            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-            let _ = std::process::Command::new("taskkill")
-                .args(["/PID", &pid_num.to_string(), "/T", "/F"])
-                .creation_flags(CREATE_NO_WINDOW)
-                .output();
+            state.log("Agent 服务未在 800ms 内退出，正在终止 sidecar 进程组。");
+            unsafe {
+                libc::kill(-pid, libc::SIGKILL);
+            }
+            let _ = child.kill();
         }
-        let _ = child.kill();
     }
 }
 

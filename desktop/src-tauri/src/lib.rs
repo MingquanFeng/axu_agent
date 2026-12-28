@@ -1328,12 +1328,9 @@ fn stop_runtime(state: &RuntimeState) {
             .output();
     }
 
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while (!state.exited.load(Ordering::Acquire)
-        || health_check(&runtime.service_url, &runtime.readiness))
-        && Instant::now() < deadline
-    {
-        thread::sleep(Duration::from_millis(50));
+    let deadline = Instant::now() + Duration::from_millis(800);
+    while !state.exited.load(Ordering::Acquire) && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(40));
     }
     if !state.exited.load(Ordering::Acquire)
         || health_check(&runtime.service_url, &runtime.readiness)
@@ -1462,6 +1459,7 @@ pub fn run() {
                         let _ = window.hide();
                         state.log("窗口已隐藏至系统托盘，后台定时调度保持运行。");
                     } else {
+                        let _ = window.hide();
                         stop_runtime(state.inner());
                     }
                 }

@@ -331,6 +331,8 @@ class ModelConfig:
 
     def probe(self) -> dict[str, str]:
         """测试当前配置的连接和工具调用；只返回分类结果，不返回供应商异常或密钥。"""
+        if not str(self.model or "").strip():
+            return {"connection": "failed", "tools": "unknown", "message": "尚未启用任何模型，请先在厂商卡槽点击「设为当前」。"}
         if self.provider != "ollama" and self.provider in VALID_MODEL_PROVIDERS and not self.api_key:
             return {"connection": "failed", "tools": "unknown", "message": "请先保存 API Key 并重启应用。"}
 

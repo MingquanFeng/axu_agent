@@ -4888,8 +4888,13 @@ function buildProviderBody(entry, { rerender, onSaved } = {}) {
     saveBtn.disabled = true;
     saveBtn.textContent = "保存中…";
     try {
-      await saveModelPaneProvider(entry);
-      setModelPaneStatus("saved", `已保存「${entry.name}」的共用配置和 ${(entry.models || []).length} 个模型卡槽。`);
+      const saved = await saveModelPaneProvider(entry);
+      const firstModel = (saved?.models || entry.models || []).find(Boolean) || "";
+      if (!modelPaneActiveInfo.model && firstModel && (saved?.has_api_key || entry.provider === "ollama")) {
+        await activateModelPaneSlot(entry, firstModel);
+      } else {
+        setModelPaneStatus("saved", `已保存「${entry.name}」的共用配置和 ${(entry.models || []).length} 个模型卡槽。`);
+      }
       if (onSaved) onSaved();
       else if (rerender) rerender();
     } catch (err) {

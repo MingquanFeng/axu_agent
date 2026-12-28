@@ -1033,7 +1033,11 @@ sidebarToggleButton?.addEventListener("click", () => {
   const appWindow = getCurrentWindow();
   document.getElementById("winMinBtn")?.addEventListener("click", () => void appWindow.minimize());
   document.getElementById("winMaxBtn")?.addEventListener("click", () => void appWindow.toggleMaximize());
-  document.getElementById("winCloseBtn")?.addEventListener("click", () => void appWindow.close());
+  document.getElementById("winCloseBtn")?.addEventListener("click", () => {
+    const tauriInvoke = window.__TAURI__?.core?.invoke;
+    if (tauriInvoke) void tauriInvoke("request_quit");
+    else void appWindow.close();
+  });
 })();
 
 railToggleButton?.addEventListener("click", () => {

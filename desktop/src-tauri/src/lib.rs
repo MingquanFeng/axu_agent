@@ -1382,6 +1382,20 @@ fn send_system_notification(title: String, body: String) -> Result<(), String> {
     Ok(())
 }
 
+fn spawn_quit(app_handle: tauri::AppHandle, state: Arc<RuntimeState>) {
+    if !state.stopping.swap(true, Ordering::AcqRel) {
+        thread::spawn(move || {
+            stop_runtime(&state);
+            app_handle.exit(0);
+        });
+    }
+}
+
+#[tauri::command]
+fn request_quit(app: tauri::AppHandle, state: State<'_, Arc<RuntimeState>>) {
+    spawn_quit(app, Arc::clone(state.inner()));
+}
+
 /// 创建并运行 Tauri 应用。
 pub fn run() {
     let builder = tauri::Builder::default()
@@ -1407,7 +1421,8 @@ pub fn run() {
             remove_working_directory,
             reveal_workspace_file,
             open_external_url,
-            send_system_notification
+            send_system_notification,
+            request_quit
         ])
         .setup(|app| {
             #[cfg(target_os = "windows")]
@@ -1433,9 +1448,10 @@ pub fn run() {
                     }
                     "quit_app" => {
                         if let Some(state) = app.try_state::<Arc<RuntimeState>>() {
-                            stop_runtime(state.inner());
+                            spawn_quit(app.clone(), Arc::clone(state.inner()));
+                        } else {
+                            app.exit(0);
                         }
-                        app.exit(0);
                     }
                     _ => {}
                 });
@@ -1457,15 +1473,7 @@ pub fn run() {
                         state.log("窗口已隐藏至系统托盘，后台定时调度保持运行。");
                     } else {
                         api.prevent_close();
-                        let _ = window.hide();
-                        if !state.stopping.swap(true, Ordering::AcqRel) {
-                            let state_clone = Arc::clone(state.inner());
-                            let app_handle = window.app_handle().clone();
-                            thread::spawn(move || {
-                                stop_runtime(&state_clone);
-                                app_handle.exit(0);
-                            });
-                        }
+                        spawn_quit(window.app_handle().clone(), Arc::clone(state.inner()));
                     }
                 }
             }

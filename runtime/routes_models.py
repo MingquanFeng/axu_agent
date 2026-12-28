@@ -190,7 +190,7 @@ def _seed_current_if_empty(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
     if items:
         return items
-    if not MODEL.model:
+    if not MODEL.model or (MODEL.provider != "ollama" and not MODEL.api_key):
         return []
     seeded = [{
         "id": "default",
@@ -257,7 +257,7 @@ def list_model_providers() -> dict[str, Any]:
             "base_url": base_url,
             "has_api_key": has_key,
             "models": prov_models,
-            "is_active_provider": prov == MODEL.provider,
+            "is_active_provider": bool(MODEL.model and prov == MODEL.provider and (has_key or prov_models or prov == "ollama")),
             "configured": bool(has_key or prov_models),
         })
     return {

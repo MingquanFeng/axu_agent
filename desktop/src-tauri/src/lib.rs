@@ -1032,9 +1032,9 @@ fn create_runtime_state(app: &tauri::AppHandle) -> Result<Arc<RuntimeState>, Str
         write_private_config(
             &config_path,
             "# 阿序 · Axu 桌面运行时配置。修改后重启应用生效。\n\
-             LLM_PROVIDER=openai\n\
-             LLM_MODEL=MiniMax-M3\n\
-             LLM_BASE_URL=https://api.minimaxi.com/v1\n\
+             LLM_PROVIDER=\n\
+             LLM_MODEL=\n\
+             LLM_BASE_URL=\n\
              LLM_TEMPERATURE=0.3\n\
              LLM_API_KEY=\n",
         )?;

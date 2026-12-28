@@ -30,9 +30,11 @@ def isolated_model_env(tmp_path, monkeypatch):
     orig_provider = config_mod.MODEL.provider
     orig_model = config_mod.MODEL.model
     orig_base_url = config_mod.MODEL.base_url
+    orig_api_key = config_mod.MODEL.api_key
     object.__setattr__(config_mod.MODEL, "provider", "deepseek")
     object.__setattr__(config_mod.MODEL, "model", "deepseek-chat")
     object.__setattr__(config_mod.MODEL, "base_url", "")
+    object.__setattr__(config_mod.MODEL, "api_key", "sk-deepseek-test")
 
     prev_access = getattr(server_mod.app.state, "desktop_access", None)
     server_mod.app.state.desktop_access = None
@@ -51,6 +53,7 @@ def isolated_model_env(tmp_path, monkeypatch):
         object.__setattr__(config_mod.MODEL, "provider", orig_provider)
         object.__setattr__(config_mod.MODEL, "model", orig_model)
         object.__setattr__(config_mod.MODEL, "base_url", orig_base_url)
+        object.__setattr__(config_mod.MODEL, "api_key", orig_api_key)
 
 
 def test_presets_crud_and_secret_redaction(isolated_model_env):

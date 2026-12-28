@@ -1458,8 +1458,14 @@ pub fn run() {
                     } else {
                         api.prevent_close();
                         let _ = window.hide();
-                        stop_runtime(state.inner());
-                        window.app_handle().exit(0);
+                        if !state.stopping.swap(true, Ordering::AcqRel) {
+                            let state_clone = Arc::clone(state.inner());
+                            let app_handle = window.app_handle().clone();
+                            thread::spawn(move || {
+                                stop_runtime(&state_clone);
+                                app_handle.exit(0);
+                            });
+                        }
                     }
                 }
             }

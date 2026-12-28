@@ -805,7 +805,7 @@ html.platform-windows main.chat-app[data-sidebar-collapsed="true"] .chat-panel-t
 .chat-session-sep[hidden] { display: none; }
 .chat-session-sep { flex: 0 0 auto; color: #cbd5e1; user-select: none; }
 .chat-session-title {
-  min-width: 0; flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  min-width: 0; flex: 0 1 auto; max-width: clamp(160px, 32vw, 320px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   color: #0f172a; font-weight: 600;
 }
 .chat-panel-toolbar-right {

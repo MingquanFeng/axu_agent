@@ -1040,10 +1040,11 @@ function updateChatSessionHeader(titleOverride) {
     chatSessionWorkspace.hidden = !hasWorkspace;
   }
   if (chatSessionSep) chatSessionSep.hidden = !hasWorkspace;
-  const displayTitle = currentThreadTitle || "新会话";
+  const fullTitle = currentThreadTitle || "新会话";
+  const displayTitle = currentThreadTitle ? compactThreadTitle(currentThreadTitle, 24) : "新会话";
   if (chatSessionTitle) {
     chatSessionTitle.textContent = displayTitle;
-    chatSessionTitle.title = displayTitle;
+    chatSessionTitle.title = fullTitle;
   }
 }
 

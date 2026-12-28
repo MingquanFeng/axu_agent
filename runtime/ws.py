@@ -48,6 +48,7 @@ class StartCommand(WSCommand):
     workspace: Annotated[str, StringConstraints(min_length=1, max_length=4096)] | None = None
     allow_write: bool = False
     execution_mode: Literal["standard", "readonly", "strict", "allow_all"] = "standard"
+    execution_scope: Literal["workspace", "host"] = "workspace"
     repair_source_run_id: Annotated[str, StringConstraints(min_length=1, max_length=256)] | None = None
     repair_source_call_id: Annotated[str, StringConstraints(min_length=1, max_length=256)] | None = None
     regenerate_of: Annotated[str, StringConstraints(min_length=1, max_length=256)] | None = None
@@ -428,6 +429,7 @@ async def _launch_ws_run(
     workspace: str | None,
     allow_write: bool,
     execution_mode: Literal["standard", "readonly", "strict", "allow_all"] = "standard",
+    execution_scope: Literal["workspace", "host"] = "workspace",
     repair_session: RepairSession | None = None,
     resume_source_run_id: str | None = None,
     resume: bool = False,
@@ -451,6 +453,7 @@ async def _launch_ws_run(
         trigger="api",
         allow_write=allow_write,
         execution_mode=execution_mode,
+        execution_scope=execution_scope,
         workspace=workspace,
         notify_channel=RUNTIME.notify_channel,
         repair_session=repair_session,
@@ -758,6 +761,7 @@ async def _handle_run_start(
         workspace=workspace,
         allow_write=command.allow_write,
         execution_mode=command.execution_mode,
+        execution_scope=command.execution_scope,
         repair_session=repair_session,
         dev_task_id=dev_task["task_id"] if dev_task else None,
         plan_todos=latest_plan["todos"] if latest_plan else None,

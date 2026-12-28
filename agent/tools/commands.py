@@ -127,7 +127,16 @@ def _workspace_root() -> Path:
 
 def _resolve_cwd(cwd: str) -> Path:
     root = _workspace_root()
-    candidate = (root / (cwd or ".")).resolve()
+    raw = (cwd or ".").strip() or "."
+    if files_mod.is_host_scope():
+        p = Path(raw).expanduser()
+        candidate = p.resolve() if p.is_absolute() else (root / p).resolve()
+        if files_mod._is_host_protected_path(candidate):
+            raise CommandValidationError("出于安全原因，不能在敏感凭据或应用数据目录中执行命令。")
+        if not candidate.is_dir():
+            raise CommandValidationError(f"cwd 目录不存在：{cwd}")
+        return candidate
+    candidate = (root / raw).resolve()
     if not candidate.is_relative_to(root) or not candidate.is_dir():
         raise CommandValidationError("cwd 必须是当前工作目录内已存在的目录。")
     return candidate
@@ -488,7 +497,8 @@ def _validate_generic_path_args(
     *,
     label: str,
 ) -> None:
-    """校验通用开发命令参数：拦截内联代码执行标志以及指向工作区之外的路径参数。"""
+    """校验通用开发命令参数：拦截内联代码执行标志、敏感目录以及工作区模式下的越界路径参数。"""
+    host_mode = files_mod.is_host_scope()
     for arg in args:
         if arg.startswith("-"):
             flag_name = arg.split("=", 1)[0]
@@ -496,7 +506,7 @@ def _validate_generic_path_args(
                 raise CommandValidationError(f"{label} 不允许使用内联执行参数 {flag_name}。")
             if "=" in arg:
                 val = arg.split("=", 1)[1]
-                if ".." in val.replace("\\", "/").split("/"):
+                if not host_mode and ".." in val.replace("\\", "/").split("/"):
                     raise CommandValidationError(f"{label} 参数路径不能越出当前工作目录。")
             continue
         norm_arg = arg.replace("\\", "/")
@@ -508,7 +518,10 @@ def _validate_generic_path_args(
         )
         if looks_like_path:
             candidate = Path(arg).expanduser().resolve() if Path(arg).is_absolute() or norm_arg.startswith("~") else (resolved_cwd / arg).resolve()
-            if not candidate.is_relative_to(root):
+            if host_mode:
+                if files_mod._is_host_protected_path(candidate):
+                    raise CommandValidationError(f"{label} 禁止访问敏感凭据或应用数据目录。")
+            elif not candidate.is_relative_to(root):
                 raise CommandValidationError(f"{label} 路径必须位于当前工作目录内。")
 
 
@@ -533,15 +546,20 @@ def _resolve_workspace_wrapper(command: str, resolved_cwd: Path, root: Path) -> 
 
 def _is_env_probe_argv(argv: list[str]) -> bool:
     """判断是否为无害的只读工具存在性或版本探测命令。"""
-    if len(argv) != 2:
+    if len(argv) < 2:
         return False
-    head, arg = argv[0], argv[1]
+    head = argv[0]
     head_name = Path(head).name.lower()
     if head_name in _BLOCKED_DEV_BINS:
         return False
     if head_name in _ENV_PROBE_WHICH_BINS:
-        return bool(_GENERIC_DEV_BIN_RE.fullmatch(arg)) and arg.lower() not in _BLOCKED_DEV_BINS
-    if arg in _ENV_PROBE_FLAGS:
+        rest = argv[1:]
+        if rest and rest[0] == "-a":
+            rest = rest[1:]
+        if not (1 <= len(rest) <= 8):
+            return False
+        return all(bool(_GENERIC_DEV_BIN_RE.fullmatch(item)) and item.lower() not in _BLOCKED_DEV_BINS for item in rest)
+    if len(argv) == 2 and argv[1] in _ENV_PROBE_FLAGS:
         return bool(_GENERIC_DEV_BIN_RE.fullmatch(head_name))
     return False
 
@@ -1012,7 +1030,7 @@ def prepare_command_preview(
     )
     preview = {
         "argv": [redact_sensitive_text(item) for item in normalized],
-        "cwd": str(resolved_cwd.relative_to(_workspace_root())) or ".",
+        "cwd": files_mod._display_path(resolved_cwd, _workspace_root()),
         "timeout_seconds": timeout_seconds,
         "category": category,
         "allow_network": allow_network,
@@ -1241,10 +1259,11 @@ def _run_process(
 
     with sandbox_temp_dir("axu-cmd-") as temp_dir:
         ws_root = _workspace_root()
-        effective_argv, extra_env = _effective_subprocess_argv(argv, cwd, ws_root)
+        sandbox_ws = cwd if files_mod.is_host_scope() and not cwd.is_relative_to(ws_root) else ws_root
+        effective_argv, extra_env = _effective_subprocess_argv(argv, cwd, sandbox_ws)
         sandbox_argv, sandbox_active = wrap_command_for_sandbox(
             effective_argv,
-            workspace=ws_root,
+            workspace=sandbox_ws,
             temp_dir=temp_dir,
             allow_network=_COMMAND_ALLOW_NETWORK.get(),
             deny_write_paths=deny_write_paths,

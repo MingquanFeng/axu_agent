@@ -11,6 +11,7 @@ const connectionText = $("#connectionText");
 const connectionHost = $("#connectionHost");
 const retryConnectionButton = $("#retryConnectionButton");
 const sendButton = $("#sendButton");
+const executionScopeSelect = $("#executionScopeSelect");
 const executionModeSelect = $("#executionModeSelect");
 const allowAllConfirmDialog = $("#allowAllConfirmDialog");
 const closeAllowAllConfirmDialogButton = $("#closeAllowAllConfirmDialog");
@@ -28,6 +29,29 @@ function persistExecutionMode(mode) {
   try {
     localStorage.setItem(EXECUTION_MODE_STORAGE_KEY, mode);
   } catch { /* 忽略本地存储写入异常 */ }
+}
+
+const EXECUTION_SCOPE_STORAGE_KEY = "axu_execution_scope";
+const VALID_EXECUTION_SCOPES = new Set(["workspace", "host"]);
+if (executionScopeSelect) {
+  try {
+    const savedScope = localStorage.getItem(EXECUTION_SCOPE_STORAGE_KEY);
+    if (savedScope && VALID_EXECUTION_SCOPES.has(savedScope)) {
+      executionScopeSelect.value = savedScope;
+    }
+  } catch { /* 忽略本地存储读取异常 */ }
+  executionScopeSelect.addEventListener("change", () => {
+    const nextScope = VALID_EXECUTION_SCOPES.has(executionScopeSelect.value) ? executionScopeSelect.value : "workspace";
+    executionScopeSelect.value = nextScope;
+    try {
+      localStorage.setItem(EXECUTION_SCOPE_STORAGE_KEY, nextScope);
+    } catch { /* 忽略本地存储写入异常 */ }
+    if (nextScope === "host") {
+      addNotice("已切换至「此计算机」本机模式：可访问本机非敏感目录与已安装 CLI，~/.ssh、Keychains 与应用数据目录仍受硬保护。");
+    } else {
+      addNotice("已切换回「当前工作区」隔离模式。");
+    }
+  });
 }
 
 if (executionModeSelect) {
@@ -990,6 +1014,7 @@ function sendPlanApprove(scopeVersion) {
         thread_id: threadId || undefined,
         workspace: currentWorkingDirectory || undefined,
         execution_mode: executionModeSelect?.value || "standard",
+        execution_scope: executionScopeSelect?.value || "workspace",
       }));
     })
     .catch((error) => {
@@ -2805,6 +2830,7 @@ function setBusy(busy) {
   pauseButton.classList.toggle("hidden", !busy);
   cancelButton.classList.toggle("hidden", !busy);
   sendButton.classList.toggle("hidden", busy);
+  if (executionScopeSelect) executionScopeSelect.classList.toggle("hidden", busy);
   if (executionModeSelect) executionModeSelect.classList.toggle("hidden", busy);
   const modelBtn = document.querySelector("#modelSwitchButton");
   if (modelBtn) modelBtn.disabled = busy;
@@ -3069,6 +3095,7 @@ function updateRegenerateButton() {
         thread_id: threadId,
         workspace: currentWorkingDirectory || undefined,
         execution_mode: executionModeSelect?.value || "standard",
+        execution_scope: executionScopeSelect?.value || "workspace",
         regenerate_of: regenTarget,
         attachments: regenAttachments.length ? regenAttachments : undefined,
       }));
@@ -3659,6 +3686,7 @@ function startRepair(source) {
     ws.send(JSON.stringify({
       type: "run.start", instruction, task_name: "修复失败检查", thread_id: threadId,
       execution_mode: executionModeSelect?.value || "standard",
+      execution_scope: executionScopeSelect?.value || "workspace",
       workspace: currentWorkingDirectory || undefined,
       repair_source_run_id: source.runId, repair_source_call_id: source.callId,
     }));
@@ -4367,6 +4395,7 @@ form.addEventListener("submit", async (submitEvent) => {
       thread_id: threadId || undefined,
       workspace: currentWorkingDirectory || undefined,
       execution_mode: executionModeSelect?.value || "standard",
+      execution_scope: executionScopeSelect?.value || "workspace",
       attachments: attachmentPaths.length ? attachmentPaths : undefined,
     }));
   } catch (error) {

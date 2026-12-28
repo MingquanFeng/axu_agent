@@ -50,6 +50,7 @@ from typing import Any, Callable, Literal
 # 新增触发方式时，要同步改这里。
 Trigger = Literal["schedule", "api", "cli", "lab"]
 ExecutionMode = Literal["standard", "readonly", "strict", "allow_all"]
+ExecutionScope = Literal["workspace", "host"]
 
 
 class TaskCancelledError(RuntimeError):
@@ -1224,6 +1225,7 @@ class AgentContext:
     allow_write: bool = True
     allow_external_read: bool = False
     execution_mode: ExecutionMode = "standard"
+    execution_scope: ExecutionScope = "workspace"
 
     # WebSocket 交互任务提供的单次工具授权回调。
     #
@@ -1447,6 +1449,9 @@ class AgentContext:
             max_run_duration_seconds=budget_summary["max_run_duration_seconds"],
             budget_summary=budget_summary,
         )
+        preview["execution_scope"] = self.execution_scope
+        if self.execution_scope == "host":
+            preview["os_sandbox_supported"] = False
         auth = self.plan_authorization
         base_scope = (
             auth.scope_dict()

@@ -62,8 +62,9 @@ from pathlib import Path
 # 4. 函数体多出 .invoke() 等调用方式。
 from langchain_core.tools import tool
 
-from ..context import check_current_cancelled
+from ..context import check_current_cancelled, get_current_context
 from ..knowledge import search_knowledge_index
+from ..sandbox import default_deny_read_paths
 from ..workspace import current_workspace, match_workspace_rule
 
 # DATA_DIR：项目的数据目录，定义在 agent/config.py。
@@ -86,6 +87,37 @@ SANDBOX = DATA_DIR.resolve()
 def workspace_root() -> Path:
     """返回当前运行绑定的沙箱根目录；普通调用仍使用配置默认目录。"""
     return current_workspace(SANDBOX).resolve()
+
+
+def is_host_scope() -> bool:
+    """判断当前运行是否处于「此计算机（host）」本机模式。"""
+    ctx = get_current_context()
+    return getattr(ctx, "execution_scope", "workspace") == "host"
+
+
+def _is_host_protected_path(target: Path) -> bool:
+    """判断目标路径是否命中本机敏感凭据目录或应用自身数据目录（本机模式下依然硬禁止访问）。"""
+    try:
+        resolved = target.resolve()
+    except OSError:
+        resolved = target
+    for denied in default_deny_read_paths(workspace=None):
+        try:
+            if resolved == denied or resolved.is_relative_to(denied):
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def _display_path(target: Path, base: Path | None = None) -> str:
+    """在工作区内返回相对路径，本机模式下位于工作区外时返回规范化绝对路径。"""
+    root = base if base is not None else workspace_root()
+    try:
+        rel = target.relative_to(root).as_posix()
+        return rel or "."
+    except ValueError:
+        return str(target)
 
 # MAX_READ_BYTES：单次读取的字节上限。
 #
@@ -215,6 +247,12 @@ def _resolve(path: str) -> Path:
         先规范化再判断包含关系才是可靠的。
     """
     sandbox = workspace_root()
+    if is_host_scope():
+        expanded = Path(path).expanduser()
+        target = expanded.resolve() if expanded.is_absolute() else (sandbox / expanded).resolve()
+        if _is_host_protected_path(target):
+            raise ValueError(f"出于安全原因，禁止访问敏感凭据或应用数据目录：{path}")
+        return target
     target = (sandbox / path).resolve() if not Path(path).is_absolute() else Path(path).resolve()
     if not target.is_relative_to(sandbox):
         raise ValueError(f"路径超出允许范围（仅允许 {sandbox}）：{path}")
@@ -280,17 +318,21 @@ def _is_sensitive_file(target: Path) -> bool:
         return True
     if target.suffix.lower() in SENSITIVE_FILE_SUFFIXES:
         return True
+    if is_host_scope() and _is_host_protected_path(target):
+        return True
 
     try:
         relative_parts = target.relative_to(workspace_root()).parts[:-1]
     except ValueError:
+        if is_host_scope():
+            return any(part.lower() in SENSITIVE_DIR_NAMES for part in target.parts[:-1])
         return True
     return any(part.lower() in SENSITIVE_DIR_NAMES for part in relative_parts)
 
 
 def _is_sensitive_path(path: str, resolved: Path) -> bool:
     """同时检查用户给出的路径和解析后的目标，避免用软链接绕过保护。"""
-    requested = Path(path)
+    requested = Path(path).expanduser()
     if not requested.is_absolute():
         requested = workspace_root() / requested
     return _is_sensitive_file(requested) or _is_sensitive_file(resolved)
@@ -310,7 +352,10 @@ class _ScanStats:
 
 def _check_workspace_rule(target: Path, *, write: bool = False) -> str:
     """按当前工作区规则检查路径是否禁止访问或只读。"""
-    rule = match_workspace_rule(target, workspace_root())
+    ws = workspace_root()
+    if is_host_scope() and not target.is_relative_to(ws):
+        return "出于安全原因，禁止访问敏感凭据或应用数据目录。" if _is_host_protected_path(target) else ""
+    rule = match_workspace_rule(target, ws)
     if rule == "blocked":
         return "根据工作区规则，不能访问该路径。"
     if write and rule == "read_only":
@@ -351,10 +396,10 @@ def _walk_visible(root: Path, stats: _ScanStats):
             if not excluded:
                 try:
                     resolved = candidate.resolve()
-                    excluded = not (
-                        resolved.is_relative_to(root)
-                        and resolved.is_relative_to(workspace_root())
+                    in_bounds = resolved.is_relative_to(root) and (
+                        is_host_scope() or resolved.is_relative_to(workspace_root())
                     )
+                    excluded = (not in_bounds) or (is_host_scope() and _is_host_protected_path(resolved))
                 except (OSError, RuntimeError):
                     excluded = True
             if excluded:
@@ -376,7 +421,10 @@ def _is_visible_file(root: Path, candidate: Path, stats: _ScanStats) -> bool:
         if not candidate.is_file():
             return False
         resolved = candidate.resolve()
-        if not (resolved.is_relative_to(root) and resolved.is_relative_to(workspace_root())):
+        in_bounds = resolved.is_relative_to(root) and (
+            is_host_scope() or resolved.is_relative_to(workspace_root())
+        )
+        if not in_bounds or (is_host_scope() and _is_host_protected_path(resolved)):
             return False
     except (OSError, RuntimeError):
         return False
@@ -473,7 +521,7 @@ def _describe(target: Path) -> str:
     """
     stat = target.stat()
     mtime = datetime.fromtimestamp(stat.st_mtime).strftime("%Y-%m-%d %H:%M")
-    return f"{target.relative_to(workspace_root())}  ({stat.st_size} bytes, {mtime})"
+    return f"{_display_path(target)}  ({stat.st_size} bytes, {mtime})"
 
 
 def _read_text(target: Path) -> str:
@@ -658,7 +706,7 @@ def directory_tree(
 
     stats = _ScanStats()
     sandbox = workspace_root()
-    label = "." if root == sandbox else str(root.relative_to(sandbox))
+    label = "." if root == sandbox else _display_path(root, sandbox)
     lines = [f"[D] {label}/"]
     truncated = False
 
@@ -793,7 +841,7 @@ def search_text(
             stats.binary_files += 1
             continue
         stats.scanned_files += 1
-        relative = candidate.relative_to(workspace_root())
+        relative = _display_path(candidate)
         if size > MAX_READ_BYTES:
             stats.truncated_files += 1
             stats.truncated_paths.append(str(relative))
@@ -961,7 +1009,7 @@ def file_info(path: str) -> str:
     if not target.exists():
         return f"路径不存在：{path}"
     st = target.stat()
-    rel = target.relative_to(workspace_root()).as_posix()
+    rel = _display_path(target)
     payload = {
         "path": rel or ".",
         "type": "directory" if target.is_dir() else "file",
@@ -991,7 +1039,7 @@ def write_file(path: str, content: str) -> str:
     target.parent.mkdir(parents=True, exist_ok=True)
     _atomic_write(target, content)
     return (
-        f"已写入 {target.relative_to(workspace_root())}（{len(content)} 字符）；"
+        f"已写入 {_display_path(target)}（{len(content)} 字符）；"
         f"绝对路径：{target}"
     )
 
@@ -1017,7 +1065,7 @@ def append_file(path: str, content: str) -> str:
     # 原子替换反而要把整个旧内容读进内存再写回，大文件上不划算。
     with target.open("a", encoding="utf-8") as f:
         f.write(content)
-    return f"已追加 {len(content)} 字符到 {target.relative_to(workspace_root())}"
+    return f"已追加 {len(content)} 字符到 {_display_path(target)}"
 
 
 @tool(parse_docstring=True)
@@ -1045,7 +1093,7 @@ def save_json(path: str, data_json: str) -> str:
     # ensure_ascii=False：保留中文原样，不要转成 \uXXXX。
     # indent=2：缩进两格，方便人和模型都能读。
     _atomic_write(target, json.dumps(data, ensure_ascii=False, indent=2))
-    return f"已保存 JSON 到 {target.relative_to(workspace_root())}"
+    return f"已保存 JSON 到 {_display_path(target)}"
 
 
 @tool(parse_docstring=True)

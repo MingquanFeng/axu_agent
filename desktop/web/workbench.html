@@ -181,6 +181,10 @@
                 </div>
               </div>
               <div class="composer-controls">
+                <select class="working-directory-button" id="executionScopeSelect" aria-label="执行范围" title="选择执行范围（当前工作区 / 此计算机）">
+                  <option value="workspace" selected>当前工作区</option>
+                  <option value="host">此计算机</option>
+                </select>
                 <select class="working-directory-button" id="executionModeSelect" aria-label="执行模式" title="选择执行模式">
                   <option value="standard" selected>标准模式</option>
                   <option value="readonly">只读模式</option>

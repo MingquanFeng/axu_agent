@@ -591,10 +591,19 @@ class ContextInjectionMiddleware(AgentMiddleware):
                 if not ctx.allow_write and ctx.approval_handler is not None
                 else "允许" if ctx.allow_write else "禁止"
             )
+        scope = getattr(ctx, "execution_scope", "workspace")
+        scope_text = (
+            "此计算机（本机模式：可访问本机非敏感路径与已安装 CLI；~/.ssh、Keychains、浏览器凭据与 APP_HOME 等敏感目录仍硬禁止访问。"
+            "查找本机工具/软件时优先用 `which -a` 或查看常见安装目录 `/opt/homebrew/bin`、`/usr/local/bin`、`~/.local/bin`、`/Applications`，"
+            "定位到明确结果后立即汇总回复，不要对 `~/Desktop`、`~/Documents`、`~/Downloads` 等大目录执行全盘 `mdfind` 或深层递归 `find`）"
+            if scope == "host"
+            else "当前项目工作区"
+        )
         extra = (
             f"\n\n[运行时上下文]\n"
             f"任务名：{ctx.task_name}\n"
             f"触发方式：{ctx.trigger}\n"
+            f"执行范围：{scope_text}\n"
             f"执行模式：{mode}\n"
             f"写权限：{permission_text}"
         )

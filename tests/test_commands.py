@@ -1350,3 +1350,124 @@ def test_persist_command_log_prefers_app_home_over_workspace_data_dir(tmp_path, 
     assert saved_path.is_file()
     assert saved_path.is_relative_to(app_home / "data" / "command_logs")
     assert not (user_ws / "command_logs").exists()
+
+
+def test_env_probe_allows_version_and_which_in_empty_workspace(tmp_path, monkeypatch):
+    """环境预检：空目录允许 java/mvn/node/npm 版本探测及 which/where 查询，禁止探测黑名单 Shell。"""
+    empty_ws = tmp_path / "empty-project"
+    empty_ws.mkdir()
+    monkeypatch.setattr(files_mod, "SANDBOX", empty_ws.resolve())
+    monkeypatch.setattr(
+        commands_mod.shutil,
+        "which",
+        lambda name, path=None: f"/usr/local/bin/{name}",
+    )
+
+    for probe_argv in (
+        ["java", "-version"],
+        ["mvn", "-version"],
+        ["node", "-v"],
+        ["npm", "-v"],
+        ["which", "java"],
+        ["where", "mvn"],
+    ):
+        prev, err = commands_mod.prepare_command_preview({"argv": probe_argv, "cwd": "."})
+        assert not err, f"应当放行环境探测 {probe_argv}：{err}"
+        assert prev["category"] == "env_probe"
+        assert prev["allow_network"] is False
+
+    for bad_probe in (
+        ["sh", "--version"],
+        ["bash", "--version"],
+        ["which", "sudo"],
+        ["sudo", "-v"],
+    ):
+        _, err = commands_mod.prepare_command_preview({"argv": bad_probe, "cwd": "."})
+        assert err, f"应当拦截高危命令探测：{bad_probe}"
+
+
+def test_generic_dev_commands_and_greenfield_install_and_security_boundaries(tmp_path, monkeypatch):
+    """通用开发命令：支持 Spring Boot/Maven/Gradle/Vue 首次安装，同时硬拦截黑名单与越界参数。"""
+    from agent.context import TaskPlanAuthorization
+    from agent.verification import is_test_command_argv
+
+    ws = tmp_path / "springboot-vue-blog"
+    ws.mkdir()
+    monkeypatch.setattr(files_mod, "SANDBOX", ws.resolve())
+    monkeypatch.setattr(
+        commands_mod.shutil,
+        "which",
+        lambda name, path=None: f"/usr/local/bin/{name}",
+    )
+
+    # 1. Maven / Gradle / ./mvnw / dotnet 等通用开发命令
+    mvn_prev, mvn_err = commands_mod.prepare_command_preview({"argv": ["mvn", "test"], "cwd": "."})
+    assert not mvn_err
+    assert mvn_prev["category"] == "workspace_dev_command"
+    assert mvn_prev["allow_network"] is True
+    assert is_test_command_argv(["mvn", "test"]) is True
+    assert is_test_command_argv(["./mvnw", "test"]) is True
+    assert is_test_command_argv(["gradle", "test"]) is True
+    assert is_test_command_argv(["dotnet", "test"]) is True
+    assert is_test_command_argv(["go", "test", "./..."]) is True
+
+    mvnw = ws / "mvnw"
+    mvnw.write_text("#!/bin/sh\n", encoding="utf-8")
+    mvnw_prev, mvnw_err = commands_mod.prepare_command_preview({"argv": ["./mvnw", "clean", "package"], "cwd": "."})
+    assert not mvnw_err and mvnw_prev["category"] == "workspace_dev_command"
+
+    # 2. 从零新建前端项目（无 package-lock.json / pnpm-lock.yaml）允许首次 npm install / pnpm install / npm create
+    create_prev, create_err = commands_mod.prepare_command_preview({"argv": ["npm", "create", "vite@latest", "frontend"], "cwd": "."})
+    assert not create_err and create_prev["category"] == "workspace_dev_command" and create_prev["allow_network"] is True
+
+    frontend = ws / "frontend"
+    frontend.mkdir()
+    (frontend / "package.json").write_text('{"name":"blog-web","scripts":{"build":"vite build","type-check":"vue-tsc --noEmit"}}', encoding="utf-8")
+    ni_prev, ni_err = commands_mod.prepare_command_preview({"argv": ["npm", "install"], "cwd": "frontend"})
+    assert not ni_err and ni_prev["category"] == "node_dependency" and ni_prev["allow_network"] is True
+
+    pi_prev, pi_err = commands_mod.prepare_command_preview({"argv": ["pnpm", "install"], "cwd": "frontend"})
+    assert not pi_err and pi_prev["category"] == "node_dependency" and pi_prev["allow_network"] is True
+
+    tc_prev, tc_err = commands_mod.prepare_command_preview({"argv": ["npm", "run", "type-check"], "cwd": "frontend"})
+    assert not tc_err and tc_prev["category"] == "node_script"
+
+    # 3. 高危黑名单、内联执行标志与越界路径参数必须被硬拦截
+    for blocked in (
+        ["cmd", "/c", "dir"],
+        ["powershell", "-Command", "Get-ChildItem"],
+        ["sudo", "mvn", "test"],
+        ["rm", "-rf", "."],
+        ["curl", "https://example.com"],
+        ["mvn", "-f", "../../pom.xml", "test"],
+        ["java", "-e", "bad"],
+    ):
+        rej, rej_err = commands_mod.prepare_command_preview({"argv": blocked, "cwd": "."})
+        assert rej == {"argv": []} and rej_err, f"应当拦截高危或越界命令：{blocked}"
+
+    # 4. 联网通用开发命令不得被 TaskPlanAuthorization 自动放行
+    auth = TaskPlanAuthorization(
+        authorization_id="auth-mvn",
+        task_id="task-mvn",
+        plan_version=1,
+        scope_version=1,
+        workspace=str(ws.resolve()),
+        allowed_commands=({"argv": ["mvn", "test"], "cwd": ".", "script_digests": {}},),
+    )
+    ok, reason = auth.check_tool_call("run_command", {"argv": ["mvn", "test"], "cwd": "."}, workspace=ws, current_scope_version=1)
+    assert ok is False and "单独逐次审批" in reason
+
+
+def test_safe_environment_preserves_toolchain_vars_and_hides_api_keys(monkeypatch, tmp_path):
+    """_safe_environment 保留多语言工具链变量与 Windows 必需变量，绝不透传模型 API Key。"""
+    monkeypatch.setenv("JAVA_HOME", "/Library/Java/JavaVirtualMachines/jdk-21")
+    monkeypatch.setenv("MAVEN_HOME", "/opt/homebrew/opt/maven")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-secret-do-not-leak")
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-deepseek-secret")
+
+    env = commands_mod._safe_environment(temp_dir=tmp_path)
+    assert env["JAVA_HOME"] == "/Library/Java/JavaVirtualMachines/jdk-21"
+    assert env["MAVEN_HOME"] == "/opt/homebrew/opt/maven"
+    assert env["GRADLE_USER_HOME"] == str(tmp_path / "gradle-home")
+    assert "OPENAI_API_KEY" not in env
+    assert "DEEPSEEK_API_KEY" not in env

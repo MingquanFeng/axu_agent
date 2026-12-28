@@ -258,3 +258,33 @@ def test_declarative_browser_script_and_failure_screenshot(tmp_path: Path) -> No
     assert Path(report["web_result"]["screenshots"]["acceptance_passed"]).is_file()
     assert report["cleanup"]["browser_closed"] is True
     assert report["cleanup"]["cleanup_complete"] is True
+
+
+def test_validate_start_command_supports_multi_language_loopback_services(tmp_path: Path, monkeypatch) -> None:
+    """声明式验收启动命令应支持 Spring Boot / Java / Go / .NET 等任意框架，同时拦截非回环与高危命令。"""
+    monkeypatch.setattr(
+        acc_mod.shutil,
+        "which",
+        lambda name, path=None: f"/usr/local/bin/{name}" if name in {"mvn", "java", "go", "dotnet"} else None,
+    )
+    (tmp_path / "mvnw").write_text("#!/bin/sh\n", encoding="utf-8")
+
+    for ok_argv in (
+        ["mvn", "spring-boot:run", "-Dspring-boot.run.arguments=--server.address=127.0.0.1,--server.port={port}"],
+        ["java", "-jar", "target/app.jar", "--server.address=127.0.0.1", "--server.port={port}"],
+        ["./mvnw", "spring-boot:run"],
+        ["go", "run", "."],
+        ["dotnet", "run", "--urls", "http://127.0.0.1:{port}"],
+    ):
+        resolved, err = acc_mod._validate_start_command(ok_argv, tmp_path)
+        assert err == "" and resolved, f"应当放行合法服务启动命令 {ok_argv}：{err}"
+
+    for bad_argv in (
+        ["java", "-jar", "target/app.jar", "--server.address=0.0.0.0"],
+        ["mvn", "spring-boot:run", "-Dserver.address=0.0.0.0"],
+        ["java", "-jar", "../../outside.jar"],
+        ["sudo", "java", "-jar", "app.jar"],
+        ["cmd.exe", "/c", "mvn spring-boot:run"],
+    ):
+        _, err = acc_mod._validate_start_command(bad_argv, tmp_path)
+        assert err, f"应当拦截非法启动命令：{bad_argv}"

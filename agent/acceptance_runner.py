@@ -312,18 +312,23 @@ def _validate_start_command(
 
     head = argv[0].strip()
     head_name = Path(head).name
-    if head_name in {"sh", "bash", "zsh", "fish", "cmd", "powershell", "pwsh"}:
+    head_lower = head_name.lower()
+    from .tools.commands import _BLOCKED_DEV_BINS, _GENERIC_DEV_BIN_RE, _resolve_workspace_wrapper
+
+    if head_lower in {"sh", "bash", "zsh", "fish", "cmd", "cmd.exe", "powershell", "powershell.exe", "pwsh", "pwsh.exe"}:
         return [], "start_command 禁止直接调用通用 Shell。"
+    if head_lower in _BLOCKED_DEV_BINS:
+        return [], f"start_command 禁止调用高危命令：{head_name}。"
     if any(flag in argv[1:] for flag in ("-c", "-e", "--eval")):
         return [], "start_command 禁止使用 -c/-e/--eval 执行内联代码。"
 
     # 禁止绑定非回环地址
     for idx, tok in enumerate(argv):
-        if tok in {"--host", "-H", "-b", "--bind"} and idx + 1 < len(argv):
+        if tok in {"--host", "-H", "-b", "--bind", "--address"} and idx + 1 < len(argv):
             val = argv[idx + 1].split(":", 1)[0].strip()
             if val not in {"127.0.0.1", "localhost", "{host}"}:
                 return [], f"start_command 仅允许绑定回环地址 127.0.0.1，禁止绑定 {val}。"
-        elif tok.startswith("--host="):
+        elif any(tok.startswith(prefix) for prefix in ("--host=", "--server.address=", "-Dserver.address=")):
             val = tok.split("=", 1)[1].strip()
             if val not in {"127.0.0.1", "localhost", "{host}"}:
                 return [], f"start_command 仅允许绑定回环地址 127.0.0.1，禁止绑定 {val}。"
@@ -389,7 +394,24 @@ def _validate_start_command(
         resolved_argv[0] = npm_bin
         return resolved_argv, ""
 
-    return [], f"start_command 不在受控白名单中：{head_name}（支持 python/uvicorn/flask/node/npm run）。"
+    # 通用开发框架服务启动：支持项目包装脚本（./mvnw、./gradlew）及任意已安装非黑名单可执行程序
+    # （如 mvn spring-boot:run、java -jar、go run、cargo run、dotnet run 等）。
+    wrapper = _resolve_workspace_wrapper(head, project_root, project_root)
+    if wrapper is not None:
+        resolved_argv[0] = str(wrapper)
+        return resolved_argv, ""
+
+    if "/" not in head and "\\" not in head and _GENERIC_DEV_BIN_RE.fullmatch(head_name):
+        for arg in argv[1:]:
+            if ".." in arg.replace("\\", "/").split("/"):
+                return [], f"start_command 参数路径不能越出当前工作目录：{arg}"
+        found = shutil.which(head_name, path=_safe_environment()["PATH"])
+        if not found:
+            return [], f"当前环境未找到 {head_name}。"
+        resolved_argv[0] = found
+        return resolved_argv, ""
+
+    return [], f"start_command 不在受控白名单中：{head_name}。"
 
 
 def _validate_script_steps(steps: Any) -> tuple[list[dict[str, Any]], str]:

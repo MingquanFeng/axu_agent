@@ -57,7 +57,7 @@ API Key 优先使用操作系统安全凭据存储机制保存。
 
 ### 13.5 执行隔离
 
-当前 `run_command` 仅运行白名单内的开发检查，并限制工作区、参数、超时及子进程生命周期。每次执行都需单独审批；拒绝、超时或取消审批不会启动进程。审批卡显示实际参数、工作目录、超时，以及可读取的 `npm` 主脚本与 `pre*`/`post*` 脚本内容（最多 2048 字符）。
+当前 `run_command` 仅接受结构化 `argv` 数组，支持只读环境版本探测（`env_probe`）、专用安全开发检查（如 `pytest -I`、受控 `git`/`alembic`、`.axu-repro` 复现脚本）以及任意技术栈的通用工作区开发命令（`workspace_dev_command`，覆盖 Java/Maven/Gradle、Node/npm/pnpm/yarn/bun/npx、Go、Rust、.NET、C/C++、Flutter 等）。系统硬拦截通用 Shell（`sh/bash/cmd/powershell` 等）、提权与破坏性系统命令、原始网络传输命令及越界路径参数，并限制工作区、超时与子进程生命周期。每次执行都需单独审批（联网的通用开发命令不得被计划授权自动放行）；审批卡明确展示实际参数、工作目录、超时、联网状态、OS 沙箱状态以及可读取的 `npm` 主脚本与 `pre*`/`post*` 脚本内容（最多 2048 字符）。
 
 `install_python_dependency` 是单独的安装入口，只在当前 Python 项目已有可核验 `.venv` 时可用。包名和明确版本构成固定的 PyPI wheel 安装命令；不接受用户提供的 Shell、安装参数、requirements 文件或自定义索引。每次安装单独审批并记录实际命令与终态。`--only-binary=:all:` 避免运行源码构建脚本，但第三方 wheel 及其依赖仍可能在后续导入时执行代码；当前没有 OS 沙箱。
 

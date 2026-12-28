@@ -533,6 +533,12 @@ def test_p33_unreliable_sandbox_isolation_pauses_with_clear_reason(tmp_path, mon
     assert run_ctx.plan_authorization is None
     assert run_ctx.isolated_copy is None
 
+    # 3. 权限预览应显式上报 os_sandbox_supported=False，供桌面端在 Windows 上直接走工作区逐次人工审批
+    preview = run_ctx.plan_permission_preview()
+    assert preview["os_sandbox_supported"] is False
+    assert preview["sandbox_backend"] == "none"
+    assert any("逐次人工审批" in note for note in preview["additional_approvals"])
+
 
 def test_p61_loopback_only_sandbox_profile_and_bwrap_args(tmp_path, monkeypatch):
     """P6.1：回环受控模式仅开放 localhost 回环连接，不放开通用网络权限。"""

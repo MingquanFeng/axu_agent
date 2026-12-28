@@ -46,12 +46,39 @@ MAX_TIMEOUT_SECONDS = 300
 EXTENDED_MAX_TIMEOUT_SECONDS = 1800
 MAX_REPRO_SCRIPT_BYTES = 64 * 1024
 MAX_OUTPUT_BYTES = 64 * 1024
-_ALLOWED_NPM_SCRIPTS = frozenset({"test", "lint", "build", "check", "format:check", "format-check"})
+_ALLOWED_NPM_SCRIPTS = frozenset({
+    "test", "lint", "build", "check", "format:check", "format-check", "typecheck", "type-check",
+})
 _NPM_CI_ALLOWED_FLAGS = frozenset({"--ignore-scripts", "--no-audit", "--no-fund", "--prefer-offline", "--offline"})
 _NPM_INSTALL_ALLOWED_FLAGS = frozenset({
     "--ignore-scripts", "--no-audit", "--no-fund", "--prefer-offline", "--offline", "--package-lock-only",
 })
 _PNPM_INSTALL_ALLOWED_FLAGS = frozenset({"--frozen-lockfile", "--ignore-scripts", "--offline", "--prefer-offline"})
+_ENV_PROBE_FLAGS = frozenset({"-v", "-V", "--version", "-version", "version"})
+_ENV_PROBE_WHICH_BINS = frozenset({"which", "where"})
+_BLOCKED_DEV_BINS = frozenset({
+    # 通用 Shell 解释器（禁止直接拼 Shell 命令）
+    "sh", "bash", "zsh", "dash", "fish", "ksh", "csh", "tcsh",
+    "cmd", "cmd.exe", "powershell", "powershell.exe", "pwsh", "pwsh.exe",
+    # 提权与系统破坏类命令
+    "sudo", "su", "doas", "pkexec", "runas", "env", "xargs",
+    "shutdown", "reboot", "halt", "poweroff", "mkfs", "dd", "fdisk", "diskutil", "format",
+    "reg", "regedit", "sc", "net", "netsh", "icacls", "takeown", "schtasks",
+    "kill", "killall", "pkill", "taskkill",
+    # 破坏性文件与权限命令（工作区文件操作须走带备份与审批的文件工具）
+    "rm", "rmdir", "del", "erase", "rd", "chmod", "chown", "chgrp",
+    # 原始网络与远程传输命令
+    "curl", "wget", "nc", "ncat", "netcat", "telnet", "ssh", "scp", "sftp", "rsync", "ftp",
+    # 裸 pip（Python 依赖安装须走项目 .venv 或 install_python_dependency）
+    "pip", "pip3",
+})
+_GENERIC_DEV_BLOCKED_FLAGS = frozenset({"-c", "-e", "--eval", "-p", "--print"})
+_GENERIC_DEV_BIN_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+_GENERIC_NETWORK_BINS = frozenset({
+    "mvn", "mvnw", "mvnw.cmd", "gradle", "gradlew", "gradlew.bat",
+    "npm", "pnpm", "yarn", "bun", "npx", "dotnet", "composer",
+    "flutter", "dart", "bundle", "gem", "swift", "pod", "cargo", "go", "uv",
+})
 _CARGO_SUBCOMMANDS = frozenset({"check", "test", "build", "clippy"})
 _GO_SUBCOMMANDS = frozenset({"test", "vet", "build"})
 _GO_BLOCKED_FLAGS = frozenset({"-exec", "-toolexec", "-overlay", "-o", "-c"})
@@ -79,7 +106,7 @@ _PEP508_REQ_RE = re.compile(
 )
 _ENV_SETUP_CATEGORIES = frozenset({"python_env_local", "python_env_setup", "python_dependency", "node_dependency"})
 _NETWORK_COMMAND_CATEGORIES = frozenset({"python_env_setup", "python_dependency", "node_dependency"})
-_NON_VERIFICATION_COMMAND_CATEGORIES = _ENV_SETUP_CATEGORIES | {"repro_script"}
+_NON_VERIFICATION_COMMAND_CATEGORIES = _ENV_SETUP_CATEGORIES | {"repro_script", "env_probe"}
 _COMMAND_ALLOW_NETWORK: ContextVar[bool] = ContextVar("_command_allow_network", default=False)
 
 
@@ -454,6 +481,71 @@ def _validate_repro_script(
     return candidate
 
 
+def _validate_generic_path_args(
+    args: list[str],
+    resolved_cwd: Path,
+    root: Path,
+    *,
+    label: str,
+) -> None:
+    """校验通用开发命令参数：拦截内联代码执行标志以及指向工作区之外的路径参数。"""
+    for arg in args:
+        if arg.startswith("-"):
+            flag_name = arg.split("=", 1)[0]
+            if flag_name in _GENERIC_DEV_BLOCKED_FLAGS:
+                raise CommandValidationError(f"{label} 不允许使用内联执行参数 {flag_name}。")
+            if "=" in arg:
+                val = arg.split("=", 1)[1]
+                if ".." in val.replace("\\", "/").split("/"):
+                    raise CommandValidationError(f"{label} 参数路径不能越出当前工作目录。")
+            continue
+        norm_arg = arg.replace("\\", "/")
+        looks_like_path = (
+            norm_arg.startswith("/")
+            or norm_arg.startswith("~")
+            or (len(norm_arg) >= 2 and norm_arg[1] == ":")
+            or ".." in norm_arg.split("/")
+        )
+        if looks_like_path:
+            candidate = Path(arg).expanduser().resolve() if Path(arg).is_absolute() or norm_arg.startswith("~") else (resolved_cwd / arg).resolve()
+            if not candidate.is_relative_to(root):
+                raise CommandValidationError(f"{label} 路径必须位于当前工作目录内。")
+
+
+def _resolve_workspace_wrapper(command: str, resolved_cwd: Path, root: Path) -> Path | None:
+    """识别工作区内合法的项目构建包装脚本（如 ./mvnw、./gradlew、mvnw.cmd、gradlew.bat）。"""
+    if "/" not in command and "\\" not in command:
+        return None
+    raw = resolved_cwd / command
+    if raw.is_symlink():
+        return None
+    try:
+        resolved = raw.resolve(strict=True)
+    except OSError:
+        return None
+    if not resolved.is_relative_to(root) or not resolved.is_file():
+        return None
+    base = resolved.name.lower()
+    if base in {"mvnw", "mvnw.cmd", "gradlew", "gradlew.bat"}:
+        return resolved
+    return None
+
+
+def _is_env_probe_argv(argv: list[str]) -> bool:
+    """判断是否为无害的只读工具存在性或版本探测命令。"""
+    if len(argv) != 2:
+        return False
+    head, arg = argv[0], argv[1]
+    head_name = Path(head).name.lower()
+    if head_name in _BLOCKED_DEV_BINS:
+        return False
+    if head_name in _ENV_PROBE_WHICH_BINS:
+        return bool(_GENERIC_DEV_BIN_RE.fullmatch(arg)) and arg.lower() not in _BLOCKED_DEV_BINS
+    if arg in _ENV_PROBE_FLAGS:
+        return bool(_GENERIC_DEV_BIN_RE.fullmatch(head_name))
+    return False
+
+
 def _validate_argv(
     argv: list[str],
     cwd: str,
@@ -475,6 +567,15 @@ def _validate_argv(
     resolved_cwd = _resolve_cwd(cwd)
     root = _workspace_root()
     command = argv[0]
+    command_base = Path(command).name.lower()
+
+    if command_base in _BLOCKED_DEV_BINS:
+        raise CommandValidationError(f"命令 {command_base} 属于禁止执行的 Shell 或高危系统命令，不在受控开发白名单中。")
+
+    if _is_env_probe_argv(argv):
+        return argv, resolved_cwd, "env_probe"
+    if command_base in _ENV_PROBE_WHICH_BINS:
+        raise CommandValidationError(f"{command_base} 仅允许查询单个常规开发工具，不支持探测高危命令或复杂参数。")
 
     if command == "git":
         allowed = {
@@ -740,21 +841,36 @@ def _validate_argv(
                     raise CommandValidationError("npm ci 只允许携带 --ignore-scripts/--no-audit/--no-fund/--prefer-offline/--offline，不允许指定包名或任意选项。")
                 return argv, resolved_cwd, "node_dependency"
             if not (project_root / "package-lock.json").is_file():
-                raise CommandValidationError("npm install 仅允许在存在 package-lock.json 时按锁文件安装。")
+                # 从零新建项目（尚无 package-lock.json）时允许受控首次安装以生成锁文件。
+                _validate_generic_path_args(flags, resolved_cwd, root, label="npm install")
+                if any("://" in flag for flag in flags):
+                    raise CommandValidationError("npm install 禁止传入 URL 参数。")
+                return argv, resolved_cwd, "node_dependency"
             if "--ignore-scripts" not in flags or any(flag not in _NPM_INSTALL_ALLOWED_FLAGS for flag in flags):
                 raise CommandValidationError("npm install 必须显式包含 --ignore-scripts 且禁止携带包名、URL 或非白名单参数。")
             return argv, resolved_cwd, "node_dependency"
-        raise CommandValidationError("npm 只允许 package.json 检查脚本（run test/lint/build/check）或按锁文件的 npm ci / npm install --ignore-scripts。")
+        if argv[1] in {"init", "create"}:
+            _validate_generic_path_args(argv[2:], resolved_cwd, root, label=f"npm {argv[1]}")
+            return argv, resolved_cwd, "workspace_dev_command"
+        raise CommandValidationError("npm 只允许 package.json 检查脚本（run test/lint/build/check/typecheck）、init/create 或 npm ci / npm install。")
 
     if command == "pnpm" and len(argv) >= 2:
         if argv[1] != "install":
-            raise CommandValidationError("pnpm 仅允许按锁文件执行 `pnpm install --frozen-lockfile`。")
+            raise CommandValidationError("pnpm 仅允许执行 `pnpm install`（已有锁文件时须带 `--frozen-lockfile`）。")
         project_root = _nearest_project_root(resolved_cwd, root, ("package.json",))
-        if project_root is None or not (project_root / "pnpm-lock.yaml").is_file():
-            raise CommandValidationError("pnpm install 需要项目同时存在 package.json 与 pnpm-lock.yaml。")
+        if project_root is None:
+            raise CommandValidationError("pnpm install 需要项目存在 package.json。")
         if (project_root / "node_modules").is_symlink():
             raise CommandValidationError("项目 node_modules 目录不能是符号链接。")
         flags = argv[2:]
+        has_pnpm_lock = (project_root / "pnpm-lock.yaml").is_file()
+        if not has_pnpm_lock:
+            if "--frozen-lockfile" in flags:
+                raise CommandValidationError("pnpm install 需要项目同时存在 package.json 与 pnpm-lock.yaml。")
+            _validate_generic_path_args(flags, resolved_cwd, root, label="pnpm install")
+            if any("://" in flag for flag in flags):
+                raise CommandValidationError("pnpm install 禁止传入 URL 参数。")
+            return argv, resolved_cwd, "node_dependency"
         if "--frozen-lockfile" not in flags or any(flag not in _PNPM_INSTALL_ALLOWED_FLAGS for flag in flags):
             raise CommandValidationError("pnpm install 必须显式包含 --frozen-lockfile 且禁止传入包名或非白名单选项。")
         return argv, resolved_cwd, "node_dependency"
@@ -837,6 +953,18 @@ def _validate_argv(
             )
             return argv, resolved_cwd, "project_check"
 
+    # 通用工作区开发命令兜底：支持任意技术栈（Java/Maven/Gradle/C++/.NET/PHP/Flutter/Yarn/Bun/npx 等），
+    # 依赖结构化 argv、高危黑名单、路径边界、OS 沙箱与逐次审批保障安全。
+    wrapper = _resolve_workspace_wrapper(command, resolved_cwd, root)
+    if wrapper is not None:
+        _validate_generic_path_args(argv[1:], resolved_cwd, root, label=wrapper.name)
+        rel_wrapper = str(wrapper.relative_to(resolved_cwd)) if wrapper.is_relative_to(resolved_cwd) else str(wrapper)
+        return [rel_wrapper, *argv[1:]], resolved_cwd, "workspace_dev_command"
+
+    if "/" not in command and "\\" not in command and _GENERIC_DEV_BIN_RE.fullmatch(command):
+        _validate_generic_path_args(argv[1:], resolved_cwd, root, label=command)
+        return argv, resolved_cwd, "workspace_dev_command"
+
     raise CommandValidationError("命令未在当前项目的开发白名单中。")
 
 
@@ -849,10 +977,13 @@ def prepare_command_preview(
     argv = args.get("argv")
     cwd = args.get("cwd", ".")
     timeout_seconds = args.get("timeout_seconds", DEFAULT_TIMEOUT_SECONDS)
+    requested_network = bool(args.get("allow_network", False))
     try:
         normalized, resolved_cwd, category = _validate_argv(argv, cwd, timeout_seconds, context=context)
     except CommandValidationError as exc:
         return {"argv": []}, str(exc)
+    head_name = Path(normalized[0]).name.lower()
+    is_workspace_wrapper = _resolve_workspace_wrapper(normalized[0], resolved_cwd, _workspace_root()) is not None
     required_executables = {
         "node_script": ("node", "npm"),
         "node_dependency": ("node", normalized[0]),
@@ -868,17 +999,23 @@ def prepare_command_preview(
         "migration_rehearsal": ("alembic",),
         "repro_script": ("node",) if Path(normalized[0]).name == "node" else (),
         "project_check": (normalized[0],),
+        "env_probe": (normalized[0],),
+        "workspace_dev_command": () if is_workspace_wrapper else (normalized[0],),
     }.get(category, ())
     environment_path = _safe_environment()["PATH"]
     for executable in required_executables:
         if shutil.which(executable, path=environment_path) is None:
             return {"argv": []}, f"当前环境未找到 {executable}，请安装并配置后再运行检查。"
+    allow_network = (
+        category in _NETWORK_COMMAND_CATEGORIES
+        or (category == "workspace_dev_command" and (requested_network or head_name in _GENERIC_NETWORK_BINS))
+    )
     preview = {
         "argv": [redact_sensitive_text(item) for item in normalized],
         "cwd": str(resolved_cwd.relative_to(_workspace_root())) or ".",
         "timeout_seconds": timeout_seconds,
         "category": category,
-        "allow_network": category in _NETWORK_COMMAND_CATEGORIES,
+        "allow_network": allow_network,
         "sandbox": (
             "macos_sandbox_exec" if sys.platform == "darwin"
             else ("linux_bwrap" if is_os_sandbox_supported() else "none")
@@ -995,8 +1132,29 @@ def _safe_environment(
     go_paths = [str(go_bin)] if go_bin is not None and go_bin.is_dir() else []
     path_parts = [*extra_bins, *pyenv_paths, *local_paths, *std_bins, *cargo_paths, *go_paths, os.environ.get("PATH", os.defpath)]
     environment = {"PATH": os.pathsep.join(path_parts), "HOME": home}
+    # 跨语言开发工具链所需的安全环境变量（绝不透传模型 API Key 等应用密钥）。
+    safe_passthrough_vars = [
+        "LANG", "LC_ALL", "LC_CTYPE", "TERM",
+        "JAVA_HOME", "M2_HOME", "MAVEN_HOME", "GRADLE_HOME",
+        "GOPATH", "GOROOT", "RUSTUP_HOME", "CARGO_HOME",
+        "DOTNET_ROOT", "FLUTTER_ROOT", "ANDROID_HOME", "ANDROID_SDK_ROOT", "NVM_DIR",
+        "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy",
+    ]
+    if os.name == "nt":
+        safe_passthrough_vars.extend([
+            "SystemRoot", "WINDIR", "COMSPEC", "PATHEXT",
+            "USERPROFILE", "APPDATA", "LOCALAPPDATA", "ProgramData",
+            "ProgramFiles", "ProgramFiles(x86)", "TEMP", "TMP",
+            "HOMEDRIVE", "HOMEPATH",
+        ])
+    for name in safe_passthrough_vars:
+        value = os.environ.get(name)
+        if value:
+            environment[name] = value
     if temp_dir is not None:
         environment["TMPDIR"] = str(temp_dir)
+        environment["TEMP"] = str(temp_dir)
+        environment["TMP"] = str(temp_dir)
         environment["UV_CACHE_DIR"] = str(temp_dir / "uv-cache")
         environment["PIP_CACHE_DIR"] = str(temp_dir / "pip-cache")
         environment["NPM_CONFIG_CACHE"] = str(temp_dir / "npm-cache")
@@ -1004,10 +1162,8 @@ def _safe_environment(
         environment["npm_config_store_dir"] = str(temp_dir / "pnpm-store")
         environment["XDG_CACHE_HOME"] = str(temp_dir / "xdg-cache")
         environment["GOCACHE"] = str(temp_dir / "go-cache")
-    for name in ("LANG", "LC_ALL", "LC_CTYPE", "TERM"):
-        value = os.environ.get(name)
-        if value:
-            environment[name] = value
+        environment["GRADLE_USER_HOME"] = str(temp_dir / "gradle-home")
+        environment["DOTNET_CLI_HOME"] = str(temp_dir / "dotnet-home")
     # P3.3：注入隔离测试库、测试配置与只读依赖路径变量，绝不泄露原目录密钥。
     env_vars = getattr(runtime_env, "env_vars", None) if runtime_env is not None else None
     if isinstance(env_vars, dict):
@@ -1103,6 +1259,11 @@ def _run_process(
         proc_env = _safe_environment(temp_dir=temp_dir, runtime_env=runtime_env)
         if extra_env:
             proc_env.update(extra_env)
+        # Windows 上 npm/mvn/gradle 等多为 .cmd/.bat，显式解析完整路径避免 Popen 报 FileNotFoundError。
+        if os.name == "nt" and sandbox_argv and not Path(sandbox_argv[0]).is_absolute():
+            resolved_bin = shutil.which(sandbox_argv[0], path=proc_env.get("PATH"))
+            if resolved_bin:
+                sandbox_argv = [resolved_bin, *sandbox_argv[1:]]
         process = subprocess.Popen(
             sandbox_argv,
             cwd=cwd,
@@ -1354,20 +1515,22 @@ def run_command(
     runtime: ToolRuntime[AgentContext],
     cwd: str = ".",
     timeout_seconds: int = DEFAULT_TIMEOUT_SECONDS,
+    allow_network: bool = False,
 ) -> str:
-    """在当前项目内运行已批准的开发检查、虚拟环境创建或依赖安装命令，不能执行任意 Shell。
+    """在当前项目内运行已批准的环境探测、构建、测试、脚手架或依赖安装命令，不能执行裸 Shell 或高危系统命令。
 
-    npm 脚本、pytest 测试、Cargo 构建、uv/venv 创建与依赖安装都会在审批后运行；每次运行仍须单独审批。
+    支持任意技术栈的开发工具链（如 Java/Maven/Gradle、Node/npm/pnpm/yarn/bun/npx、Python/pytest/uv、Go、Rust/Cargo、.NET、C/C++、Flutter 等）以及版本探测（如 java -version、node -v）；所有命令均按结构化参数校验并经审批执行。
 
     Args:
-        argv: 参数数组，例如 ["python", "-m", "pytest", "tests", "-q"]、["npm", "ci"]、["pnpm", "install", "--frozen-lockfile"]、["go", "test", "./..."] 或 ["python3", ".axu-repro/repro.py"]；不要传 shell 字符串。
+        argv: 参数数组，例如 ["java", "-version"]、["mvn", "test"]、["npm", "install"]、["python", "-m", "pytest", "tests", "-q"] 或 ["go", "test", "./..."]；不要传 shell 字符串。
         cwd: 当前工作目录内的相对目录，默认项目根目录。
         timeout_seconds: 超时秒数，默认 60，常规上限 300（大型测试/构建套件可在开发计划 required_commands 中声明并经审批放宽至最高 1800）。
+        allow_network: 是否允许本次命令访问网络（依赖安装或需要联网拉取依赖的构建工具可设为 True，默认 False）。
     """
     context = getattr(runtime, "context", None)
     call_id = str(getattr(runtime, "tool_call_id", "") or "")
     preview, error = prepare_command_preview(
-        {"argv": argv, "cwd": cwd, "timeout_seconds": timeout_seconds},
+        {"argv": argv, "cwd": cwd, "timeout_seconds": timeout_seconds, "allow_network": allow_network},
         context=context,
     )
     if error:

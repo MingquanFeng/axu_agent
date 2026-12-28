@@ -890,7 +890,7 @@ const toolDescriptions = {
   edit_file: "将按差异预览修改现有文本；批准后会先保存可恢复备份。",
   edit_files: "将一次预览并审批多个文件的完整差异；写入前保存整组恢复记录。",
   restore_file_backup: "将按反向差异恢复文件；恢复前的当前状态也会保存为备份。",
-  run_command: "将执行工作区代码：npm 脚本及其前后置脚本、pytest 测试/插件、Cargo 构建脚本均可能读写文件或联网。白名单和精简环境不是沙箱；请核对命令及项目内容后仅批准本次。",
+  run_command: "将按结构化参数在当前工作区执行开发命令（支持环境探测及多语言构建/测试/依赖工具，已屏蔽裸 Shell 与高危系统命令）。请核对命令、联网状态与沙箱状态后仅批准本次。",
   install_python_dependency: "将从 PyPI 下载指定版本的 wheel 及其依赖，写入当前项目 .venv。第三方包可能在后续导入时执行代码；当前没有 OS 沙箱。请核对包名、版本、实际命令和项目来源后仅批准本次。",
   save_memory: "将新建或修改一条跨会话长期记忆。",
   delete_memory: "将永久删除一条指定的长期记忆。",
@@ -1249,6 +1249,9 @@ function renderPlanPermissionPreview(preview, runId = activeRunId) {
   if (preview.delivery_blocked) {
     lines.push(`交付状态：已阻止（${preview.delivery_block_reason || "用户跳过了必验步骤，须明确修改需求并重新确认"}）`);
   }
+  if (preview.os_sandbox_supported === false) {
+    lines.push("隔离模式：当前平台无 OS 进程沙箱，已停用隔离副本与计划自动放行，所有文件写入与命令均在当前工作区按逐次人工审批执行。");
+  }
   card.previewContent.textContent = lines.join("\n");
   for (const existingBtn of card.preview.querySelectorAll(".plan-approve-btn, .plan-revoke-btn")) {
     existingBtn.remove();
@@ -1262,7 +1265,13 @@ function renderPlanPermissionPreview(preview, runId = activeRunId) {
       sendPlanRevoke("用户在工作台撤销开发计划授权");
     });
     card.preview.append(revokeBtn);
-  } else if (!preview.approved && !preview.revoked && !preview.delivery_blocked && preview.scope_version > 0) {
+  } else if (
+    preview.os_sandbox_supported !== false
+    && !preview.approved
+    && !preview.revoked
+    && !preview.delivery_blocked
+    && preview.scope_version > 0
+  ) {
     const approveBtn = document.createElement("button");
     approveBtn.type = "button";
     approveBtn.className = "execution-todo-btn plan-approve-btn";
@@ -3463,10 +3472,17 @@ function renderNextApproval() {
     detailsBody = JSON.stringify(args, null, 2);
     autoOpenDetails = true;
   } else if (["run_command", "install_python_dependency"].includes(event.name) && Array.isArray(args.argv)) {
+    const netText = args.allow_network ? "允许" : "禁止";
+    const sandboxMap = {
+      macos_sandbox_exec: "macOS 沙箱",
+      linux_bwrap: "Linux 沙箱",
+      none: "无 OS 沙箱",
+    };
+    const sandboxText = sandboxMap[args.sandbox] || args.sandbox || "默认";
     const scriptNote = args.project_script
       ? `\n项目脚本：${args.project_script}`
       : (args.repro_script_path ? `\n复现脚本：${args.repro_script_path}` : "");
-    previewText = `命令：${JSON.stringify(args.argv)} · 目录：${args.cwd || "."} · 超时：${args.timeout_seconds ?? "?"} 秒${scriptNote}`;
+    previewText = `命令：${JSON.stringify(args.argv)} · 目录：${args.cwd || "."} · 超时：${args.timeout_seconds ?? "?"} 秒 · 联网：${netText} · 沙箱：${sandboxText}${scriptNote}`;
     if (args.script_content) {
       detailsSummary = `查看复现脚本正文（${args.repro_script_path || ".axu-repro"}）`;
       detailsBody = `${args.script_content}\n\n---\n完整审批参数：\n${JSON.stringify(args, null, 2)}`;
@@ -3573,6 +3589,7 @@ approvalPanel.addEventListener("click", (click) => {
     && event.run_id === activeRunId
     && planGuardedTools.has(event.name)
     && currentPlanPermissionPreview
+    && currentPlanPermissionPreview.os_sandbox_supported !== false
     && !currentPlanPermissionPreview.approved
     && !currentPlanPermissionPreview.delivery_blocked
     && Number(currentPlanPermissionPreview.scope_version || 0) > 0

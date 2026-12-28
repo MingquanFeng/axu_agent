@@ -378,11 +378,14 @@ class TaskPlanAuthorization:
                 _NON_VERIFICATION_COMMAND_CATEGORIES,
                 prepare_command_preview,
             )
-            # 先按常规超时上限探测类别（虚拟环境、依赖安装与复现脚本无论超时多少都必须逐次审批）
+            # 先按常规超时上限探测类别（虚拟环境、依赖安装、复现脚本与联网通用命令均须逐次审批）
             probe_args = {**args, "timeout_seconds": min(args.get("timeout_seconds", DEFAULT_TIMEOUT_SECONDS), MAX_TIMEOUT_SECONDS)} if isinstance(args.get("timeout_seconds"), int) else dict(args)
             cmd_preview, cmd_err = prepare_command_preview(probe_args)
-            if not cmd_err and cmd_preview.get("category") in _NON_VERIFICATION_COMMAND_CATEGORIES:
-                return False, "虚拟环境创建、依赖安装与沙箱复现脚本命令须单独逐次审批，不得被开发计划授权自动放行。"
+            if not cmd_err and (
+                cmd_preview.get("category") in _NON_VERIFICATION_COMMAND_CATEGORIES
+                or (cmd_preview.get("category") == "workspace_dev_command" and cmd_preview.get("allow_network"))
+            ):
+                return False, "虚拟环境创建、依赖安装、沙箱复现脚本与联网开发命令须单独逐次审批，不得被开发计划授权自动放行。"
             norm_cwd = _normalize_rel_path(ws_path, cwd)
             if norm_cwd is None:
                 return False, f"命令执行目录 {cwd} 越出工作区，不能使用计划授权。"
@@ -649,8 +652,11 @@ class PlanState:
         budget_summary: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """生成只读权限预览；候选范围尚未获批，不改变现有逐次审批闸门。"""
+        from .sandbox import is_os_sandbox_supported, sandbox_backend
         from .verification import calibrated_task_budget_limits, compute_budget_summary
 
+        os_sandbox_ok = is_os_sandbox_supported()
+        os_sandbox_name = sandbox_backend()
         limits = calibrated_task_budget_limits(
             max_model_calls=max_model_calls,
             max_run_tokens=max_run_tokens,
@@ -667,7 +673,9 @@ class PlanState:
             criteria = sorted({criterion["id"] for item in self.todos
                                for criterion in item.get("acceptance_items", [])})
             extra = []
-            if paths or scripts:
+            if not os_sandbox_ok:
+                extra.append("当前平台缺少 OS 进程沙箱，已自动停用隔离副本与计划自动放行；所有写入与命令均在当前工作区按逐次人工审批执行")
+            elif paths or scripts:
                 extra.append("批准本范围前仍须逐次审批；批准后，隔离副本内候选非关键文件写入与已锁定命令将自动放行并记录批准依据")
             if max_cmd_timeout > 300:
                 extra.append(f"已声明大型套件超时放宽：最高单命令超时上限 {max_cmd_timeout} 秒（常规 300 秒）")
@@ -690,6 +698,8 @@ class PlanState:
                 "budget": summary,
                 "additional_approvals": extra,
                 "approved": False,
+                "os_sandbox_supported": os_sandbox_ok,
+                "sandbox_backend": os_sandbox_name,
                 "delivery_blocked": self.delivery_blocked,
                 "delivery_block_reason": self.delivery_block_reason,
                 "skipped_required_steps": [dict(item) for item in self.skipped_required_steps],

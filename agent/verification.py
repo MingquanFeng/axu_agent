@@ -334,6 +334,14 @@ def is_test_command_argv(argv: list[str]) -> bool:
         return True
     if head == "cargo" and "test" in argv:
         return True
+    if head == "go" and len(argv) >= 2 and argv[1] == "test":
+        return True
+    if head in {"mvn", "mvnw", "mvnw.cmd", "gradle", "gradlew", "gradlew.bat"} and any(
+        tok in {"test", "verify", "check"} or tok.endswith(":test") for tok in argv[1:]
+    ):
+        return True
+    if head == "dotnet" and len(argv) >= 2 and argv[1] == "test":
+        return True
     return False
 
 

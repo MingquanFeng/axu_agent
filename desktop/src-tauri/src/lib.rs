@@ -1428,6 +1428,18 @@ pub fn run() {
             #[cfg(target_os = "windows")]
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.set_decorations(false);
+                if let Ok(Some(monitor)) = window.current_monitor() {
+                    let scale = monitor.scale_factor();
+                    let area = monitor.work_area();
+                    let max_w = (area.size.width as f64 / scale - 40.0).max(640.0);
+                    let max_h = (area.size.height as f64 / scale - 40.0).max(520.0);
+                    let target_w = 1180.0_f64.min(max_w);
+                    let target_h = 760.0_f64.min(max_h);
+                    let _ = window.set_size(tauri::Size::Logical(tauri::LogicalSize::new(
+                        target_w, target_h,
+                    )));
+                    let _ = window.center();
+                }
             }
             let state = create_runtime_state(app.handle())
                 .map_err(std::io::Error::other)?;

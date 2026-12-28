@@ -22,7 +22,7 @@ jobs:
           enable-cache: true
 
       - name: Install Python dependencies
-        run: uv sync --frozen --group dev --group desktop-build
+        run: uv sync --group dev --group desktop-build
 
       - name: Run pytest
         run: uv run pytest

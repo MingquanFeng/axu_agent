@@ -753,6 +753,8 @@ dialog h2[tabindex="-1"]:focus { outline: none; }
 .rail-drawer-toggle { position: fixed; top: var(--sp-1); right: var(--sp-3); z-index: 20; -webkit-app-region: no-drag; display: inline-flex; align-items: center; justify-content: center; }
 .win-title-brand,
 .win-window-controls { display: none; }
+html.platform-windows main.chat-app::before,
+html.platform-windows .window-drag-strip { left: 112px; right: 176px; }
 html.platform-windows .win-title-brand {
   position: fixed; top: 0; left: 14px; height: 36px; z-index: 20;
   display: inline-flex; align-items: center; gap: 8px;

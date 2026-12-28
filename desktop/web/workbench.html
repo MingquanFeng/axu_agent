@@ -37,6 +37,10 @@
 
   <main class="chat-app">
     <div class="window-drag-strip" data-tauri-drag-region aria-hidden="true"></div>
+    <div class="win-title-brand" aria-hidden="true">
+      <img src="./assets/axu-agent-logo.png" alt="">
+      <span>阿序</span>
+    </div>
     <button type="button" class="panel-toggle-btn sidebar-collapse-btn" id="sidebarToggleButton" aria-expanded="true" aria-label="收起侧边栏" title="收起侧边栏">
       <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M9.5 4.5v15"/><rect x="3.5" y="4.5" width="6" height="15" rx="2.5" class="panel-toggle-fill"/></svg>
     </button>
@@ -44,6 +48,17 @@
       <span class="rail-drawer-dot" id="railDrawerDot" aria-hidden="true"></span>
       <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M14.5 4.5v15"/></svg>
     </button>
+    <div class="win-window-controls" id="winWindowControls" aria-label="窗口控制">
+      <button type="button" class="win-ctrl-btn" id="winMinBtn" aria-label="最小化" title="最小化">
+        <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 6h8"/></svg>
+      </button>
+      <button type="button" class="win-ctrl-btn" id="winMaxBtn" aria-label="最大化" title="最大化">
+        <svg viewBox="0 0 12 12" aria-hidden="true"><rect x="2.2" y="2.2" width="7.6" height="7.6" rx="1"/></svg>
+      </button>
+      <button type="button" class="win-ctrl-btn win-ctrl-close" id="winCloseBtn" aria-label="关闭" title="关闭">
+        <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg>
+      </button>
+    </div>
     <aside class="sidebar" aria-label="主导航">
       <nav class="side-nav">
         <button class="nav-item new-chat" id="newChatButton" type="button" aria-label="新会话" title="新会话">

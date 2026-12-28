@@ -3,5 +3,12 @@
   "identifier": "main-window",
   "description": "主窗口只调用托管服务状态命令，不开放通用 Shell 或文件系统能力。",
   "windows": ["main"],
-  "permissions": ["dialog:allow-open", "core:window:allow-start-dragging"]
+  "permissions": [
+    "dialog:allow-open",
+    "core:window:allow-start-dragging",
+    "core:window:allow-minimize",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-close",
+    "core:window:allow-is-maximized"
+  ]
 }

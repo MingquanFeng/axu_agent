@@ -1416,6 +1416,10 @@ pub fn run() {
             send_system_notification
         ])
         .setup(|app| {
+            #[cfg(target_os = "windows")]
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.set_decorations(false);
+            }
             let state = create_runtime_state(app.handle())
                 .map_err(std::io::Error::other)?;
             app.manage(Arc::clone(&state));

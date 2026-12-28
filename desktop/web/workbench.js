@@ -1025,6 +1025,17 @@ sidebarToggleButton?.addEventListener("click", () => {
   setSidebarCollapsed(!collapsed);
 });
 
+(() => {
+  const getCurrentWindow = window.__TAURI__?.window?.getCurrentWindow;
+  const isWindowsDesktop = Boolean(getCurrentWindow) && /Windows/i.test(navigator.userAgent || "");
+  if (!isWindowsDesktop) return;
+  document.documentElement.classList.add("platform-windows");
+  const appWindow = getCurrentWindow();
+  document.getElementById("winMinBtn")?.addEventListener("click", () => void appWindow.minimize());
+  document.getElementById("winMaxBtn")?.addEventListener("click", () => void appWindow.toggleMaximize());
+  document.getElementById("winCloseBtn")?.addEventListener("click", () => void appWindow.close());
+})();
+
 railToggleButton?.addEventListener("click", () => {
   const isOpen = document.querySelector("main.chat-app")?.dataset.railOpen === "true";
   setRailOpen(!isOpen);

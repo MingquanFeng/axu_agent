@@ -405,8 +405,8 @@ async def update_runtime_settings_route(payload: dict[str, Any] = Body(...)) -> 
         "max_model_calls": ("MAX_MODEL_CALLS", 1, 500),
         "max_run_tokens": ("MAX_RUN_TOKENS", 0, 10_000_000),
         "max_run_duration_seconds": ("MAX_RUN_DURATION_SECONDS", 0, 86_400),
-        "context_input_budget": ("CONTEXT_INPUT_BUDGET", 2000, 200_000),
-        "recent_history_budget": ("RECENT_HISTORY_BUDGET", 1000, 100_000),
+        "context_input_budget": ("CONTEXT_INPUT_BUDGET", 2000, 2_000_000),
+        "recent_history_budget": ("RECENT_HISTORY_BUDGET", 1000, 1_000_000),
         "summary_max_chars": ("SUMMARY_MAX_CHARS", 200, 20_000),
     }
     for key, (env_key, lo, hi) in int_fields.items():

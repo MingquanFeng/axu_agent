@@ -567,12 +567,12 @@ class RuntimeConfig:
         default_factory=lambda: max(0, int(_env("MAX_RUN_DURATION_SECONDS", "0")))
     )
 
-    # Phase 10：上下文预算与摘要阈值（默认值与既有常量保持一致）。
+    # Phase 10：上下文预算与摘要阈值（默认 256K 上下文窗口）。
     context_input_budget: int = field(
-        default_factory=lambda: max(2000, int(_env("CONTEXT_INPUT_BUDGET", "18000")))
+        default_factory=lambda: max(2000, int(_env("CONTEXT_INPUT_BUDGET", "256000")))
     )
     recent_history_budget: int = field(
-        default_factory=lambda: max(1000, int(_env("RECENT_HISTORY_BUDGET", "8000")))
+        default_factory=lambda: max(1000, int(_env("RECENT_HISTORY_BUDGET", "64000")))
     )
     summary_max_chars: int = field(
         default_factory=lambda: max(200, int(_env("SUMMARY_MAX_CHARS", "1800")))

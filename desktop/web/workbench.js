@@ -6626,8 +6626,8 @@ async function loadAgentSettings() {
     $("#cfgMaxRunTokens").value = data.max_run_tokens ?? 0;
     $("#cfgMaxRunCostUsd").value = data.max_run_cost_usd ?? 0;
     $("#cfgMaxRunDuration").value = data.max_run_duration_seconds ?? 0;
-    $("#cfgContextBudget").value = data.context_input_budget ?? 18000;
-    $("#cfgRecentBudget").value = data.recent_history_budget ?? 8000;
+    $("#cfgContextBudget").value = data.context_input_budget ?? 256000;
+    $("#cfgRecentBudget").value = data.recent_history_budget ?? 64000;
     $("#cfgSummaryChars").value = data.summary_max_chars ?? 1800;
     const embedModelEl = $("#cfgToolEmbedModel");
     const embedUrlEl = $("#cfgToolEmbedBaseUrl");

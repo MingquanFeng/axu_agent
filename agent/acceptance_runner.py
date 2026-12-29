@@ -752,9 +752,12 @@ def managed_declarative_service(
             while time.monotonic() < deadline:
                 check_cancelled(context)
                 if process.poll() is not None:
-                    stderr_text = (process.stderr.read() if process.stderr else b"").decode("utf-8", errors="replace")
+                    stdout_text = (process.stdout.read() if process.stdout else b"").decode("utf-8", errors="replace").strip()
+                    stderr_text = (process.stderr.read() if process.stderr else b"").decode("utf-8", errors="replace").strip()
+                    combined = "\n".join(part for part in (stdout_text, stderr_text) if part)
+                    tail = combined[-1500:] if len(combined) > 1500 else combined
                     raise RuntimeError(
-                        f"声明式服务在就绪前退出（退出码 {process.returncode}）：{redact_sensitive_text(stderr_text[:300])}"
+                        f"声明式服务在就绪前退出（退出码 {process.returncode}）：{redact_sensitive_text(tail)}"
                     )
                 try:
                     with httpx.Client(base_url=url, timeout=spec.request_timeout_seconds, trust_env=False) as probe:

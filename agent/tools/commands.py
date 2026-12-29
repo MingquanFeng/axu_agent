@@ -1191,6 +1191,11 @@ def _safe_environment(
         environment["GOCACHE"] = str(temp_dir / "go-cache")
         environment["GRADLE_USER_HOME"] = str(temp_dir / "gradle-home")
         environment["DOTNET_CLI_HOME"] = str(temp_dir / "dotnet-home")
+        # macOS JVM 默认忽略 TMPDIR 而读取系统 /var/folders/.../T/，在 OS 沙箱内会被拒；
+        # 通过 JAVA_TOOL_OPTIONS 强制把 java.io.tmpdir 重定向到本次沙箱可写临时目录。
+        existing_jto = os.environ.get("JAVA_TOOL_OPTIONS", "").strip()
+        tmpdir_opt = f"-Djava.io.tmpdir={temp_dir}"
+        environment["JAVA_TOOL_OPTIONS"] = f"{existing_jto} {tmpdir_opt}".strip() if existing_jto else tmpdir_opt
     # P3.3：注入隔离测试库、测试配置与只读依赖路径变量，绝不泄露原目录密钥。
     env_vars = getattr(runtime_env, "env_vars", None) if runtime_env is not None else None
     if isinstance(env_vars, dict):

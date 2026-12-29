@@ -1469,5 +1469,6 @@ def test_safe_environment_preserves_toolchain_vars_and_hides_api_keys(monkeypatc
     assert env["JAVA_HOME"] == "/Library/Java/JavaVirtualMachines/jdk-21"
     assert env["MAVEN_HOME"] == "/opt/homebrew/opt/maven"
     assert env["GRADLE_USER_HOME"] == str(tmp_path / "gradle-home")
+    assert f"-Djava.io.tmpdir={tmp_path}" in env["JAVA_TOOL_OPTIONS"]
     assert "OPENAI_API_KEY" not in env
     assert "DEEPSEEK_API_KEY" not in env

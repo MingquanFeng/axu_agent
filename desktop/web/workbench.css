@@ -1331,6 +1331,80 @@ html[data-theme="dark"] .history-status-badge[data-state="paused"] { color: #f6d
 .context-dot.dot-conv { background: #94a3b8; }
 .context-dot.dot-avail { background: transparent; border: 1.5px solid #94a3b8; }
 .context-popover-meta { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 11px; color: var(--muted); }
+
+/* Antigravity / Claude 极净质感输入框与合并权限浮层 */
+.composer-wrap { border-top: 0; background: transparent; padding: 10px clamp(14px, 4vw, 36px) 16px; }
+.composer {
+  border-radius: 22px;
+  border: 1px solid rgba(15, 23, 42, 0.11);
+  background: #ffffff;
+  padding: 14px 12px 10px 14px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03), 0 6px 20px -4px rgba(15, 23, 42, 0.06);
+  transition: border-color .18s ease, box-shadow .18s ease;
+}
+.composer:focus-within {
+  border-color: rgba(15, 23, 42, 0.24);
+  box-shadow: 0 2px 4px rgba(15, 23, 42, 0.04), 0 10px 28px -6px rgba(15, 23, 42, 0.10);
+}
+.composer textarea { padding: 0 4px 6px; font-size: 14px; line-height: 1.6; color: #0f172a; }
+.composer-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 4px; }
+.composer-toolbar-left { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.composer-icon-btn {
+  width: 30px; height: 30px; border: 0; border-radius: 10px;
+  background: transparent; color: #64748b;
+  transition: background-color .14s ease, color .14s ease;
+}
+.composer-icon-btn:hover:not(:disabled) { border-color: transparent; background: rgba(15, 23, 42, 0.055); color: #0f172a; }
+.model-switch-button {
+  height: 30px; padding: 0 8px; border: 0; border-radius: 10px;
+  background: transparent; color: #0f172a; font-size: 12.5px; font-weight: 560; gap: 4px;
+  transition: background-color .14s ease, color .14s ease;
+}
+.model-switch-button:hover:not(:disabled) { background: rgba(15, 23, 42, 0.055); }
+.exec-settings-anchor { position: relative; display: inline-flex; align-items: center; }
+.exec-settings-btn {
+  height: 30px; padding: 0 8px; display: inline-flex; align-items: center; gap: 5px;
+  border: 0; border-radius: 10px; background: transparent; color: #64748b;
+  font-size: 12px; font-weight: 520; cursor: pointer; white-space: nowrap;
+  transition: background-color .14s ease, color .14s ease;
+}
+.exec-settings-btn:hover:not(:disabled),
+.exec-settings-btn[aria-expanded="true"] { background: rgba(15, 23, 42, 0.055); color: #0f172a; }
+.exec-settings-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.exec-shield-icon { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto; }
+.exec-chevron-icon { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; opacity: 0.55; flex: 0 0 auto; }
+.exec-settings-menu {
+  position: absolute; left: 0; bottom: calc(100% + 10px); width: 244px; padding: 14px;
+  border-radius: 16px; border: 1px solid rgba(15, 23, 42, 0.10); background: #ffffff;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.06), 0 16px 36px -8px rgba(15, 23, 42, 0.14);
+  z-index: 1120; display: flex; flex-direction: column; gap: 12px;
+}
+.exec-settings-menu.hidden { display: none; }
+.exec-menu-title { font-size: 11.5px; font-weight: 600; color: #64748b; margin-bottom: 6px; }
+.exec-menu-grid { display: grid; gap: 6px; }
+.exec-menu-grid.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.exec-opt-btn {
+  padding: 6px 8px; border-radius: 9px; border: 1px solid #e2e8f0; background: transparent;
+  color: #475569; font-size: 12px; font-weight: 500; cursor: pointer; text-align: center;
+  transition: background-color .14s ease, border-color .14s ease, color .14s ease;
+}
+.exec-opt-btn:hover { background: #f8fafc; color: #0f172a; }
+.exec-opt-btn.active { border-color: #2b5fe0; background: #eef3ff; color: #1d4ed8; font-weight: 620; }
+.composer-controls { gap: 6px; }
+.context-usage-btn { width: 30px; height: 30px; }
+.context-ring-svg { width: 17px; height: 17px; }
+.context-ring-track, .context-ring-fill { stroke-width: 2.2; }
+.context-usage-popover { border-radius: 16px; border-color: rgba(15, 23, 42, 0.10); box-shadow: 0 4px 12px rgba(15, 23, 42, 0.06), 0 16px 36px -8px rgba(15, 23, 42, 0.14); }
+.send-button {
+  width: 30px; min-width: 30px; height: 30px; border-radius: 999px;
+  background: #2b5fe0; color: #ffffff;
+  box-shadow: 0 2px 8px rgba(43, 95, 224, 0.24);
+  transition: transform .12s ease, background-color .15s ease, opacity .15s ease, box-shadow .15s ease;
+}
+.send-button:hover:not(:disabled):not(.is-empty) { background: #1e4ed8; }
+.send-button:active:not(:disabled):not(.is-empty) { transform: scale(0.93); }
+.send-button.is-empty { background: #e2e8f0; color: #94a3b8; box-shadow: none; }
+.send-button svg { width: 15px; height: 15px; stroke-width: 2.3; }
 .usage-cost-badge { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
 
 /* 宽屏展开“交付与文件”侧栏时改为并排三列，避免遮挡对话正文与发送按钮 */

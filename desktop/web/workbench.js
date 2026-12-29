@@ -2830,8 +2830,11 @@ function setBusy(busy) {
   pauseButton.classList.toggle("hidden", !busy);
   cancelButton.classList.toggle("hidden", !busy);
   sendButton.classList.toggle("hidden", busy);
-  if (executionScopeSelect) executionScopeSelect.classList.toggle("hidden", busy);
-  if (executionModeSelect) executionModeSelect.classList.toggle("hidden", busy);
+  if (executionScopeSelect) executionScopeSelect.classList.toggle("hidden", true);
+  if (executionModeSelect) executionModeSelect.classList.toggle("hidden", true);
+  const execBtn = document.querySelector("#execSettingsButton");
+  if (execBtn) execBtn.disabled = busy;
+  if (busy) document.querySelector("#execSettingsMenu")?.classList.add("hidden");
   const modelBtn = document.querySelector("#modelSwitchButton");
   if (modelBtn) modelBtn.disabled = busy;
   if (busy) document.querySelector("#modelSwitchMenu")?.classList.add("hidden");
@@ -3127,6 +3130,94 @@ function updateContextUsageWidget(snapshot = null) {
       setOpen(false);
     }
   });
+})();
+
+(() => {
+  const anchor = $("#execSettingsAnchor");
+  const btn = $("#execSettingsButton");
+  const menu = $("#execSettingsMenu");
+  const label = $("#execSettingsLabel");
+  if (!anchor || !btn || !menu || !label) return;
+
+  const scopeShort = { workspace: "工作区", host: "本机" };
+  const modeLabels = {
+    standard: "标准模式",
+    readonly: "只读模式",
+    strict: "严格审批",
+    allow_all: "完全允许",
+  };
+
+  const syncExecUi = () => {
+    const scope = executionScopeSelect?.value || "workspace";
+    const mode = executionModeSelect?.value || "standard";
+    label.textContent = `${scopeShort[scope] || "工作区"} · ${modeLabels[mode] || "标准模式"}`;
+    btn.title = `${scope === "host" ? "此计算机" : "当前工作区"} · ${modeLabels[mode] || "标准模式"}`;
+    menu.querySelectorAll("[data-exec-scope]").forEach((el) => {
+      el.classList.toggle("active", el.dataset.execScope === scope);
+    });
+    menu.querySelectorAll("[data-exec-mode]").forEach((el) => {
+      el.classList.toggle("active", el.dataset.execMode === mode);
+    });
+  };
+
+  const setOpen = (open) => {
+    menu.classList.toggle("hidden", !open);
+    btn.setAttribute("aria-expanded", open ? "true" : "false");
+    if (open) {
+      $("#contextUsagePopover")?.classList.add("hidden");
+      $("#modelSwitchMenu")?.classList.add("hidden");
+      syncExecUi();
+    }
+  };
+
+  btn.addEventListener("click", (event) => {
+    event.stopPropagation();
+    if (btn.disabled) return;
+    setOpen(menu.classList.contains("hidden"));
+  });
+
+  menu.addEventListener("click", (event) => {
+    const scopeEl = event.target.closest("[data-exec-scope]");
+    if (scopeEl && executionScopeSelect) {
+      executionScopeSelect.value = scopeEl.dataset.execScope;
+      executionScopeSelect.dispatchEvent(new Event("change", { bubbles: true }));
+      syncExecUi();
+      return;
+    }
+    const modeEl = event.target.closest("[data-exec-mode]");
+    if (modeEl && executionModeSelect) {
+      executionModeSelect.value = modeEl.dataset.execMode;
+      executionModeSelect.dispatchEvent(new Event("change", { bubbles: true }));
+      syncExecUi();
+    }
+  });
+
+  executionScopeSelect?.addEventListener("change", syncExecUi);
+  executionModeSelect?.addEventListener("change", syncExecUi);
+  cancelAllowAllButton?.addEventListener("click", () => setTimeout(syncExecUi, 0));
+  closeAllowAllConfirmDialogButton?.addEventListener("click", () => setTimeout(syncExecUi, 0));
+  allowAllConfirmDialog?.addEventListener("close", () => setTimeout(syncExecUi, 0));
+
+  document.addEventListener("click", (event) => {
+    if (!menu.classList.contains("hidden") && !anchor.contains(event.target)) {
+      setOpen(false);
+    }
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !menu.classList.contains("hidden")) {
+      setOpen(false);
+    }
+  });
+
+  const syncSendEmpty = () => {
+    if (sendButton && input) {
+      sendButton.classList.toggle("is-empty", !input.value.trim());
+    }
+  };
+  input?.addEventListener("input", syncSendEmpty);
+  form?.addEventListener("submit", () => setTimeout(syncSendEmpty, 0));
+  syncSendEmpty();
+  syncExecUi();
 })();
 
 async function refreshUsagePanel(targetRunId = null, targetThreadId = threadId) {

@@ -168,24 +168,48 @@
             <textarea id="messageInput" required rows="2" placeholder="输入你的任务…"></textarea>
             <div class="composer-toolbar">
               <div class="composer-toolbar-left">
-                <button class="composer-icon-btn" id="workspaceUploadButton" type="button" aria-label="导入文件到当前工作区" title="导入文件到当前工作区（支持拖拽）">
-                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+                <button class="composer-icon-btn" id="workspaceUploadButton" type="button" aria-label="导入文件到当前工作区" title="导入文件或图片到当前工作区（支持拖拽）">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
                 </button>
                 <div class="model-switcher" id="modelSwitcher">
                   <button class="model-switch-button" id="modelSwitchButton" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="切换模型" title="切换模型">
-                    <svg class="model-switch-spark" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5 14.3 9.7 21.5 12l-7.2 2.3L12 21.5l-2.3-7.2L2.5 12l7.2-2.3Z"/></svg>
                     <span class="model-switch-label" id="modelSwitchLabel">模型</span>
                     <svg class="model-switch-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
                   </button>
                   <div class="model-switch-menu hidden" id="modelSwitchMenu" role="menu" aria-label="模型预设列表"></div>
                 </div>
+                <div class="exec-settings-anchor" id="execSettingsAnchor">
+                  <button class="exec-settings-btn" id="execSettingsButton" type="button" aria-haspopup="dialog" aria-expanded="false" aria-label="执行范围与权限模式" title="切换执行范围与权限模式">
+                    <svg class="exec-shield-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21.5s7.5-3.8 7.5-9.5V5.2L12 2.5 4.5 5.2V12c0 5.7 7.5 9.5 7.5 9.5Z"/></svg>
+                    <span class="exec-settings-label" id="execSettingsLabel">工作区 · 标准模式</span>
+                    <svg class="exec-chevron-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+                  </button>
+                  <div class="exec-settings-menu hidden" id="execSettingsMenu" role="dialog" aria-label="执行范围与权限设置">
+                    <div class="exec-menu-section">
+                      <div class="exec-menu-title">执行范围</div>
+                      <div class="exec-menu-grid cols-2">
+                        <button type="button" class="exec-opt-btn" data-exec-scope="host">此计算机</button>
+                        <button type="button" class="exec-opt-btn" data-exec-scope="workspace">当前工作区</button>
+                      </div>
+                    </div>
+                    <div class="exec-menu-section">
+                      <div class="exec-menu-title">权限模式</div>
+                      <div class="exec-menu-grid cols-2">
+                        <button type="button" class="exec-opt-btn" data-exec-mode="allow_all">完全允许</button>
+                        <button type="button" class="exec-opt-btn" data-exec-mode="standard">标准模式</button>
+                        <button type="button" class="exec-opt-btn" data-exec-mode="strict">严格审批</button>
+                        <button type="button" class="exec-opt-btn" data-exec-mode="readonly">只读模式</button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
               </div>
               <div class="composer-controls">
-                <select class="working-directory-button" id="executionScopeSelect" aria-label="执行范围" title="选择执行范围（当前工作区 / 此计算机）">
+                <select class="working-directory-button hidden" id="executionScopeSelect" aria-label="执行范围" hidden>
                   <option value="workspace" selected>当前工作区</option>
                   <option value="host">此计算机</option>
                 </select>
-                <select class="working-directory-button" id="executionModeSelect" aria-label="执行模式" title="选择执行模式">
+                <select class="working-directory-button hidden" id="executionModeSelect" aria-label="执行模式" hidden>
                   <option value="standard" selected>标准模式</option>
                   <option value="readonly">只读模式</option>
                   <option value="strict">严格审批</option>
@@ -202,7 +226,7 @@
                     <div class="context-popover-title">上下文窗口</div>
                     <div class="context-popover-summary">
                       <span class="context-popover-pct" id="contextUsagePct">已用 0%</span>
-                      <span class="context-popover-ratio" id="contextUsageRatio">0 / 128K 个 token</span>
+                      <span class="context-popover-ratio" id="contextUsageRatio">0 / 256K 个 token</span>
                     </div>
                     <div class="context-popover-bar" aria-hidden="true">
                       <div class="context-bar-seg context-bar-inst" id="contextBarInst" style="width: 0%"></div>
@@ -227,7 +251,7 @@
                 </div>
                 <button class="pause-inline hidden" id="pauseButton" type="button" aria-label="暂停" title="暂停"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="5" width="3.8" height="14" rx="1.2"/><rect x="13.7" y="5" width="3.8" height="14" rx="1.2"/></svg></button>
                 <button class="cancel-inline hidden" id="cancelButton" type="button" aria-label="取消" title="取消（Esc）"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="6.5" width="11" height="11" rx="2"/></svg></button>
-                <button class="send-button" id="sendButton" type="submit" aria-label="发送任务"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21 3-7.5 18-3.8-7.7L2 9.5 21 3Z"/><path d="M9.7 13.3 21 3"/></svg></button>
+                <button class="send-button is-empty" id="sendButton" type="submit" aria-label="发送任务" title="发送（Enter）"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg></button>
               </div>
             </div>
           </form>

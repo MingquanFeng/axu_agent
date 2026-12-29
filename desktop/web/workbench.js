@@ -3304,7 +3304,6 @@ function addMessage(role, label, text = "", attachments = []) {
   }
   setMessageContent(bubble, displayText, role === "assistant" && label === "Agent");
   if (role === "user") {
-    appendUserAttachmentGallery(bubble, displayAttachments);
     const editBtn = document.createElement("button");
     editBtn.type = "button";
     editBtn.className = "msg-edit-btn";
@@ -3314,8 +3313,12 @@ function addMessage(role, label, text = "", attachments = []) {
       input.focus();
     });
     caption.append(editBtn);
+    content.append(caption);
+    appendUserAttachmentGallery(content, displayAttachments);
+    if (displayText) content.append(bubble);
+  } else {
+    content.append(caption, bubble);
   }
-  content.append(caption, bubble);
   row.append(content);
   messages.append(row);
   scrollToBottom();

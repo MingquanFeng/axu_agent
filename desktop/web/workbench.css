@@ -862,37 +862,6 @@ main.chat-app[data-sidebar-collapsed="true"] .sidebar { display: none; }
   background: rgba(255, 255, 255, 0.94);
   backdrop-filter: blur(8px);
 }
-.welcome-prompts { display: none; }
-.chat-panel:has(.messages.empty-state) .welcome-prompts {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: var(--sp-2);
-  margin-top: var(--sp-4);
-}
-.welcome-prompt-chip {
-  min-height: 32px;
-  border: 1px solid #e2e8f0;
-  border-radius: 999px;
-  padding: var(--sp-1) var(--sp-4);
-  background: rgba(255, 255, 255, 0.84);
-  color: #475569;
-  font-size: 12px;
-  font-weight: 560;
-  line-height: 1.4;
-  cursor: pointer;
-  backdrop-filter: blur(6px);
-  transition: background .15s ease, border-color .15s ease, color .15s ease, box-shadow .15s ease, transform .15s ease;
-}
-.welcome-prompt-chip:hover {
-  background: #fff;
-  border-color: #bfdbfe;
-  color: #1d4ed8;
-  box-shadow: 0 4px 12px rgba(49, 95, 232, 0.08);
-  transform: translateY(-1px);
-}
-.welcome-prompt-chip:active { transform: translateY(0); }
 .welcome { max-width: none; display: grid; grid-template-columns: 56px minmax(0, 1fr); align-items: center; gap: 0 var(--sp-4); margin: var(--sp-3) 0 var(--sp-6); text-align: left; color: #64748b; }
 .welcome-mark { grid-row: 1 / span 3; width: 56px; height: 56px; margin: 0; border-radius: 16px; box-shadow: 0 8px 20px rgba(49, 95, 232, 0.16); }
 .welcome h2 { color: #0f172a; font-size: clamp(17px, 1.8vw, 20px); letter-spacing: -.03em; }
@@ -1168,8 +1137,6 @@ html[data-theme="dark"] .chat-panel:has(.messages.empty-state) {
 }
 html[data-theme="dark"] .chat-panel:has(.messages.empty-state) .composer-wrap { background: transparent; }
 html[data-theme="dark"] .chat-panel:has(.messages.empty-state) .composer { background: rgba(32, 44, 61, 0.9); }
-html[data-theme="dark"] .welcome-prompt-chip { background: rgba(32, 44, 61, 0.78); border-color: var(--line); color: #cbd5e1; }
-html[data-theme="dark"] .welcome-prompt-chip:hover { background: #263752; border-color: #6b86c9; color: #dbe7ff; }
 html[data-theme="dark"] .task-card,
 html[data-theme="dark"] .embedded .sidebar-bottom { background: #233448; border-color: var(--line); }
 html[data-theme="dark"] .thread-project { background: transparent; border: 0; }

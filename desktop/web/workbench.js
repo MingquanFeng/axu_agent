@@ -4720,16 +4720,6 @@ newChatButton.addEventListener("click", () => {
   input.focus();
 });
 
-document.getElementById("welcomePrompts")?.addEventListener("click", (event) => {
-  const chip = event.target.closest(".welcome-prompt-chip");
-  if (!chip || input.disabled) return;
-  const prompt = chip.dataset.prompt || "";
-  if (!prompt) return;
-  input.value = prompt;
-  input.focus();
-  input.setSelectionRange(prompt.length, prompt.length);
-});
-
 document.querySelectorAll(".nav-item[data-nav-target]").forEach((button) => {
   button.addEventListener("click", () => {
     document.querySelectorAll(".nav-item").forEach((item) => {

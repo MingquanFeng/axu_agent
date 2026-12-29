@@ -279,8 +279,18 @@ def _is_schema_validation_error(args: dict[str, Any], raw_error: str) -> bool:
 
 
 def _format_missing_args_guidance(name: str, args: dict[str, Any], raw_error: str, request: Any = None) -> str:
-    """将英文 Pydantic 校验报错改写为带必填字段与 JSON 示例的中文自愈引导。"""
+    """将英文 Pydantic 校验报错改写为准确的中文自愈引导。"""
     import json
+
+    text = (raw_error or "").casefold()
+    is_missing = (not args) or ("field required" in text) or ("missing" in text)
+    if not is_missing:
+        detail = " ".join((raw_error or "").split())[:300]
+        return (
+            f"工具 `{name}` 参数校验失败（参数类型或格式不符），本次未执行。\n"
+            f"校验详情：{detail}\n"
+            "请按提示修正参数类型或格式后重试；若不需要该工具，请换用其他工具继续下一步。"
+        )
 
     required, example = _get_tool_schema_info(name, request)
     lines = [f"工具 `{name}` 参数校验失败（传入参数为空 `{{}}` 或缺少必填字段），本次未执行。"]
@@ -376,6 +386,9 @@ class EventBridgeMiddleware(AgentMiddleware):
                 self._emit({"type": "tool.error", "name": name, "call_id": call_id, "message": msg})
                 return ToolMessage(content=msg, name=name, tool_call_id=call_id, status="error")
             if max_same > 0 and getattr(ctx, "last_failed_tool", "") == name and getattr(ctx, "same_tool_failures", 0) >= max_same:
+                ctx.loop_guard_hits = getattr(ctx, "loop_guard_hits", 0) + 1
+                if ctx.loop_guard_hits >= 2:
+                    ctx.force_final_answer = True
                 msg = f"工具 `{name}` 已连续失败 {ctx.same_tool_failures} 次，触发防死循环熔断；请换用其他方案或向用户说明阻塞原因。"
                 self._emit({"type": "tool.error", "name": name, "call_id": call_id, "message": msg})
                 return ToolMessage(content=msg, name=name, tool_call_id=call_id, status="error")

@@ -45,16 +45,26 @@ def _run_cancellable_coro(coro):
             pass
 
 
-@tool
-def call_mcp_tool(server_name: str, tool_name: str, arguments_json: str = "{}") -> str:
-    """调用已启用的外部 MCP Server 工具；server_name 为服务名，tool_name 为远端工具名，arguments_json 为 JSON 对象参数。每次调用均需用户逐次审批。"""
+def _parse_json_object_arg(arguments_json: str | dict[str, Any]) -> tuple[dict[str, Any] | None, str | None]:
+    """解析 MCP 工具参数，兼容 JSON 字符串与直接传入的 dict 对象。"""
+    if isinstance(arguments_json, dict):
+        return arguments_json, None
     raw = (arguments_json or "{}").strip()
     try:
         parsed: Any = json.loads(raw) if raw else {}
     except json.JSONDecodeError:
-        return "arguments_json 必须是合法的 JSON 对象字符串。"
+        return None, "arguments_json 必须是合法的 JSON 对象字符串。"
     if not isinstance(parsed, dict):
-        return "arguments_json 必须是 JSON 对象（例如 {}）。"
+        return None, "arguments_json 必须是 JSON 对象（例如 {}）。"
+    return parsed, None
+
+
+@tool
+def call_mcp_tool(server_name: str, tool_name: str, arguments_json: str | dict[str, Any] = "{}") -> str:
+    """调用已启用的外部 MCP Server 工具；server_name 为服务名，tool_name 为远端工具名，arguments_json 为 JSON 对象字符串或对象。每次调用均需用户逐次审批。"""
+    parsed, err = _parse_json_object_arg(arguments_json)
+    if err is not None or parsed is None:
+        return err or "arguments_json 必须是 JSON 对象（例如 {}）。"
     return _run_cancellable_coro(invoke_mcp_tool(server_name, tool_name, parsed))
 
 
@@ -65,15 +75,11 @@ def read_mcp_resource(server_name: str, uri: str) -> str:
 
 
 @tool
-def get_mcp_prompt(server_name: str, prompt_name: str, arguments_json: str = "{}") -> str:
-    """获取已启用的外部 MCP Server 提示模板；server_name 为服务名，prompt_name 为模板名，arguments_json 为字符串键值 JSON 对象。每次调用均需用户逐次审批。"""
-    raw = (arguments_json or "{}").strip()
-    try:
-        parsed: Any = json.loads(raw) if raw else {}
-    except json.JSONDecodeError:
-        return "arguments_json 必须是合法的 JSON 对象字符串。"
-    if not isinstance(parsed, dict):
-        return "arguments_json 必须是 JSON 对象（例如 {}）。"
+def get_mcp_prompt(server_name: str, prompt_name: str, arguments_json: str | dict[str, Any] = "{}") -> str:
+    """获取已启用的外部 MCP Server 提示模板；server_name 为服务名，prompt_name 为模板名，arguments_json 为字符串键值 JSON 对象或对象。每次调用均需用户逐次审批。"""
+    parsed, err = _parse_json_object_arg(arguments_json)
+    if err is not None or parsed is None:
+        return err or "arguments_json 必须是 JSON 对象（例如 {}）。"
     str_args = {str(k): str(v) for k, v in parsed.items()}
     return _run_cancellable_coro(_get_mcp_prompt(server_name, prompt_name, str_args))
 

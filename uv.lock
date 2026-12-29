@@ -73,7 +73,7 @@ wheels = [
 ]
 
 [[package]]
-name = "automation-agent"
+name = "axu-agent"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [

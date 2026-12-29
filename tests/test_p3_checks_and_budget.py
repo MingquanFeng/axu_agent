@@ -729,6 +729,50 @@ def test_empty_args_schema_error_self_healing_and_isolated_circuit_breaker(tmp_p
     )
     assert blocked.status == "error"
     assert "防死循环熔断" in blocked.content
+    assert ctx.force_final_answer is False
+
+    # 无视单工具熔断再次强行调用第 2 次时，应升级为 force_final_answer 终止死循环刷屏
+    blocked2 = eb.wrap_tool_call(
+        SimpleNamespace(
+            tool_call={"name": "search_text", "id": "st4", "args": {}},
+            runtime=SimpleNamespace(context=ctx, store=None),
+        ),
+        _ok_handler,
+    )
+    assert blocked2.status == "error"
+    assert "防死循环熔断" in blocked2.content
+    assert ctx.force_final_answer is True
+
+
+def test_schema_type_error_preserves_detail_and_mcp_accepts_dict(tmp_path, monkeypatch):
+    """非空参的类型校验失败应保留原始详情，且 call_mcp_tool 兼容 dict 形式 arguments_json。"""
+    from agent.middleware.events import _format_missing_args_guidance
+    from agent.tools import mcp_tool
+
+    raw = "Error invoking tool 'call_mcp_tool': Input should be a valid string [type=string_type, input_value={'a': 1}]"
+    guided = _format_missing_args_guidance(
+        "call_mcp_tool",
+        {"server_name": "zhiku", "tool_name": "search_knowledge", "arguments_json": {"a": 1}},
+        raw,
+    )
+    assert "参数类型或格式不符" in guided
+    assert "Input should be a valid string" in guided
+    assert "参数为空" not in guided
+
+    captured = {}
+
+    async def _fake_invoke(server_name: str, tool_name: str, args: dict):
+        captured["call"] = (server_name, tool_name, args)
+        return "ok"
+
+    monkeypatch.setattr(mcp_tool, "invoke_mcp_tool", _fake_invoke)
+    out = mcp_tool.call_mcp_tool.invoke({
+        "server_name": "zhiku",
+        "tool_name": "search_knowledge",
+        "arguments_json": {"knowledge_base_id": 2, "query": "静夜思"},
+    })
+    assert out == "ok"
+    assert captured["call"] == ("zhiku", "search_knowledge", {"knowledge_base_id": 2, "query": "静夜思"})
 
 
 def test_renew_budget_guarantees_minimum_remaining_headroom():

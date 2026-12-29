@@ -25,8 +25,10 @@ import httpx
 from .acceptance_runner import (
     ALLOWED_LOOPBACK_HOSTS,
     MAX_STARTUP_TIMEOUT_SECONDS,
+    _allocate_free_loopback_port,
     _is_port_free,
     _resolve_python_executable,
+    _validate_start_command,
 )
 from .context import AgentContext
 from .redaction import redact_sensitive_text
@@ -151,16 +153,17 @@ class PreviewServiceManager:
         *,
         port: int = 0,
         startup_timeout_seconds: float = 12.0,
+        start_command: list[str] | None = None,
+        readiness_path: str = "/",
+        restart: bool = False,
         context: AgentContext | None = None,
     ) -> dict[str, Any]:
-        """在 127.0.0.1 沙箱隔离下启动常驻本地预览服务。"""
+        """在 127.0.0.1 沙箱隔离下启动常驻本地预览服务（支持默认 main.py 及任意技术栈 start_command）。"""
         resolved_root = project_root.expanduser().resolve()
         ws_key = str(resolved_root)
 
         if not resolved_root.is_dir():
             raise ValueError("目标项目目录不存在。")
-        if not (resolved_root / "main.py").is_file():
-            raise ValueError("未找到可启动的服务入口 `main.py`。")
         if not (0 <= port <= 65535) or (0 < port < 1024):
             raise ValueError(f"预览端口 {port} 无效，须为 0（自动分配）或 1024-65535。")
         if not (1.0 <= startup_timeout_seconds <= MAX_STARTUP_TIMEOUT_SECONDS):
@@ -172,27 +175,64 @@ class PreviewServiceManager:
             if resolved_root == copy_root or resolved_root.is_relative_to(copy_root):
                 raise ValueError("不允许对临时隔离副本启动常驻预览，请先同步或针对原工作区启动。")
 
+        custom_argv: list[str] | None = None
+        if start_command is not None:
+            validated, err = _validate_start_command(start_command, resolved_root, context)
+            if err:
+                raise ValueError(err)
+            custom_argv = validated
+        elif not (resolved_root / "main.py").is_file():
+            raise ValueError(
+                "未找到可启动的服务入口 `main.py`；非 Python/FastAPI 项目请传入 start_command"
+                "（例如 [\"java\", \"-jar\", \"target/app.jar\", \"--server.address=127.0.0.1\", \"--server.port={port}\"]"
+                " 或 [\"npm\", \"run\", \"dev\", \"--\", \"--host\", \"127.0.0.1\", \"--port\", \"{port}\"]）。"
+            )
+
+        existing_to_stop: PreviewInstance | None = None
         with self._lock:
             self._cleanup_dead_locked()
             existing = self._instances.get(ws_key)
             if existing is not None and existing.is_alive():
-                payload = existing.to_dict()
-                payload["already_running"] = True
-                return payload
+                if not restart:
+                    payload = existing.to_dict()
+                    payload["already_running"] = True
+                    return payload
+                existing_to_stop = self._instances.pop(ws_key)
+        if existing_to_stop is not None:
+            self._stop_instance(existing_to_stop)
 
-        py_exe = _resolve_python_executable(resolved_root, context)
-        if py_exe is None:
-            raise RuntimeError("未找到可用的 Python 解释器（请先在项目目录配置 .venv）。")
-
+        host = next(iter(ALLOWED_LOOPBACK_HOSTS))
         temp_dir = Path(tempfile.mkdtemp(prefix="axu-preview-"))
         port_file = temp_dir / "port.txt"
         pid_file = temp_dir / "pid.txt"
         log_path = temp_dir / "preview.log"
-        host = next(iter(ALLOWED_LOOPBACK_HOSTS))
         service_id = f"axu-prv-{uuid.uuid4().hex[:8]}"
+        env = _safe_environment(temp_dir=temp_dir)
+        norm_readiness = "/" + str(readiness_path or "/").lstrip("/")
+
+        bound_port = 0
+        url = ""
+        if custom_argv is not None:
+            bound_port = _allocate_free_loopback_port(host) if port == 0 else port
+            if not _is_port_free(host, bound_port):
+                shutil.rmtree(temp_dir, ignore_errors=True)
+                raise RuntimeError(f"端口已被占用（{host}:{bound_port}），已中止启动且未影响现有服务。")
+            url = f"http://{host}:{bound_port}"
+            exec_argv = [
+                tok.replace("{port}", str(bound_port)).replace("{host}", host)
+                for tok in custom_argv
+            ]
+            env["PORT"] = str(bound_port)
+            env["HOST"] = host
+        else:
+            py_exe = _resolve_python_executable(resolved_root, context)
+            if py_exe is None:
+                shutil.rmtree(temp_dir, ignore_errors=True)
+                raise RuntimeError("未找到可用的 Python 解释器（请先在项目目录配置 .venv）。")
+            exec_argv = [py_exe, "-I", "-B", "-c", _PREVIEW_SERVER_SCRIPT, str(port_file), str(pid_file), str(port)]
 
         sandbox_argv, sandbox_active = wrap_command_for_sandbox(
-            [py_exe, "-I", "-B", "-c", _PREVIEW_SERVER_SCRIPT, str(port_file), str(pid_file), str(port)],
+            exec_argv,
             workspace=resolved_root,
             temp_dir=temp_dir,
             allow_network=False,
@@ -202,7 +242,6 @@ class PreviewServiceManager:
             shutil.rmtree(temp_dir, ignore_errors=True)
             raise RuntimeError("OS 沙箱未能激活，拒绝在无沙箱状态下启动常驻预览服务。")
 
-        env = _safe_environment(temp_dir=temp_dir)
         log_file = log_path.open("wb")
         process: subprocess.Popen[bytes] | None = None
         try:
@@ -223,34 +262,39 @@ class PreviewServiceManager:
             # 子进程已继承文件描述符，父进程及时关闭句柄
             log_file.close()
 
-        bound_port = 0
-        url = ""
+        probe_paths = [norm_readiness] if custom_argv is not None else ["/openapi.json", "/"]
+        if custom_argv is not None and norm_readiness != "/":
+            probe_paths.append("/")
+
         deadline = time.monotonic() + startup_timeout_seconds
         try:
             while time.monotonic() < deadline:
                 if process.poll() is not None:
                     log_text = log_path.read_text(encoding="utf-8", errors="replace") if log_path.is_file() else ""
                     if process.returncode == 98 or "AXU_PORT_OCCUPIED" in log_text:
-                        raise RuntimeError(f"端口已被占用（127.0.0.1:{port}），已中止启动且未影响现有服务。")
+                        raise RuntimeError(f"端口已被占用（{host}:{port}），已中止启动且未影响现有服务。")
                     raise RuntimeError(
-                        f"本地预览服务在就绪前退出（退出码 {process.returncode}）：{redact_sensitive_text(log_text[-400:])}"
+                        f"本地预览服务在就绪前退出（退出码 {process.returncode}）：{redact_sensitive_text(log_text[-1200:])}"
                     )
-                if port_file.is_file():
+                if custom_argv is None and port_file.is_file():
                     raw_port = port_file.read_text(encoding="utf-8").strip()
                     if raw_port.isdigit():
                         bound_port = int(raw_port)
                         url = f"http://{host}:{bound_port}"
-                        try:
-                            with httpx.Client(base_url=url, timeout=2.0, trust_env=False) as probe:
-                                doc_resp = probe.get("/openapi.json")
-                                if doc_resp.status_code < 500:
+                if bound_port > 0 and url:
+                    ready = False
+                    try:
+                        with httpx.Client(base_url=url, timeout=2.0, trust_env=False) as probe:
+                            for p_path in probe_paths:
+                                resp = probe.get(p_path)
+                                if resp.status_code < 500:
+                                    ready = True
                                     break
-                                root_resp = probe.get("/")
-                                if root_resp.status_code < 500:
-                                    break
-                        except httpx.HTTPError:
-                            pass
-                time.sleep(0.08)
+                    except httpx.HTTPError:
+                        pass
+                    if ready:
+                        break
+                time.sleep(0.1)
             else:
                 raise TimeoutError(f"本地预览服务启动超时（>{startup_timeout_seconds}s）。")
         except Exception:

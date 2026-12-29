@@ -154,3 +154,69 @@ def test_preview_routes_and_sync_guard(tmp_path: Path, monkeypatch) -> None:
         assert bad_open.status_code == 400
     finally:
         PREVIEW_MANAGER.stop_all_previews()
+
+
+def test_preview_manager_supports_generic_start_command_and_restart(tmp_path: Path) -> None:
+    """非 main.py 项目可通过 start_command + readiness_path 启动常驻预览，并支持 restart=True 重启与安全校验。"""
+    project_dir = tmp_path / "generic_srv"
+    project_dir.mkdir()
+    (project_dir / "srv.py").write_text(
+        "import json, sys\n"
+        "from http.server import BaseHTTPRequestHandler, HTTPServer\n"
+        "port = int(sys.argv[1])\n"
+        "class H(BaseHTTPRequestHandler):\n"
+        "    def do_GET(self):\n"
+        "        body = json.dumps({'status': 'UP', 'path': self.path}).encode()\n"
+        "        self.send_response(200)\n"
+        "        self.send_header('Content-Type', 'application/json')\n"
+        "        self.send_header('Content-Length', str(len(body)))\n"
+        "        self.end_headers()\n"
+        "        self.wfile.write(body)\n"
+        "    def log_message(self, *args): pass\n"
+        "HTTPServer(('127.0.0.1', port), H).serve_forever()\n",
+        encoding="utf-8",
+    )
+
+    mgr = PreviewServiceManager()
+    try:
+        # 禁止 Shell 或非回环绑定
+        try:
+            mgr.start_preview(project_dir, start_command=["bash", "-c", "echo hi"])
+        except ValueError as exc:
+            assert "Shell" in str(exc)
+        else:
+            raise AssertionError("Expected ValueError for shell command")
+
+        started = mgr.start_preview(
+            project_dir,
+            port=0,
+            startup_timeout_seconds=10.0,
+            start_command=["python3", "srv.py", "{port}"],
+            readiness_path="/api/health",
+        )
+        assert started["alive"] is True
+        assert started["already_running"] is False
+
+        with httpx.Client(timeout=2.0, trust_env=False) as client:
+            r = client.get(f"{started['url']}/api/health")
+            assert r.status_code == 200
+            assert r.json()["status"] == "UP"
+
+        restarted = mgr.start_preview(
+            project_dir,
+            port=0,
+            startup_timeout_seconds=10.0,
+            start_command=["python3", "srv.py", "{port}"],
+            readiness_path="/api/health",
+            restart=True,
+        )
+        assert restarted["alive"] is True
+        assert restarted["already_running"] is False
+        assert restarted["service_id"] != started["service_id"]
+
+        stopped = mgr.stop_preview(workspace=project_dir)
+        assert stopped["stopped"] is True
+        assert stopped["port_released"] is True
+    finally:
+        mgr.stop_all_previews()
+

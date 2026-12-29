@@ -210,13 +210,19 @@ def start_local_preview(
     cwd: str = ".",
     port: int = 0,
     startup_timeout_seconds: int = 12,
+    start_command: list[str] | None = None,
+    readiness_path: str = "/",
+    restart: bool = False,
 ) -> str:
-    """在 127.0.0.1 沙箱隔离下启动常驻本地预览服务（不会在工具返回后自动退出）。每次调用均需逐次审批。
+    """在 127.0.0.1 沙箱隔离下启动或重启常驻本地预览服务（不会在工具返回后自动退出）。支持默认 Python main.py 及任意技术栈 start_command（Java/Spring Boot、Node/Vite、Go 等）。每次调用均需逐次审批。
 
     Args:
         cwd: 相对于原工作目录的子项目路径，默认 "."。
         port: 回环监听端口，0 表示自动分配空闲端口，或指定 1024-65535 的端口。
         startup_timeout_seconds: 服务启动就绪超时秒数（1-30，默认 12）。
+        start_command: 可选，非 FastAPI 项目的受控启动命令参数列表（无 Shell，支持 {port} 与 {host} 占位符），如 ["java", "-jar", "target/app.jar", "--server.address=127.0.0.1", "--server.port={port}"] 或 ["npm", "run", "dev", "--", "--host", "127.0.0.1", "--port", "{port}"]。
+        readiness_path: 可选，HTTP 就绪探测路径，默认 "/"（如 "/api/health"）。
+        restart: 可选，为 True 且该目录已有运行中的预览服务时先停止旧实例再重启，默认 False。
     """
     ctx = get_current_context()
     check_cancelled(ctx)
@@ -226,6 +232,9 @@ def start_local_preview(
             project_root,
             port=port,
             startup_timeout_seconds=float(startup_timeout_seconds),
+            start_command=start_command,
+            readiness_path=readiness_path,
+            restart=restart,
             context=ctx,
         )
     except (ValueError, RuntimeError, TimeoutError) as exc:

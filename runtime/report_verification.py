@@ -483,6 +483,42 @@ class GeneralWriteVerifier:
             return True, target
         return target.stat().st_size > 0, target
 
+    def _op_targets(self, name: str, args: dict[str, Any]) -> tuple[list[Path], list[Path]]:
+        """返回单次成功写操作的 (预期存在的目标路径列表, 预期被删除或移走的路径列表)。"""
+        created: list[Path] = []
+        removed: list[Path] = []
+        if name in {"delete_file", "delete_directory"}:
+            target = self._resolve_in_workspace(args.get("path"))
+            if target is not None:
+                removed.append(target)
+        elif name in {"move_file", "move_directory"}:
+            src = self._resolve_in_workspace(args.get("source"))
+            dst = self._resolve_in_workspace(args.get("destination"))
+            if src is not None and src != dst:
+                removed.append(src)
+            if dst is not None:
+                created.append(dst)
+        elif name in {"copy_file", "copy_directory"}:
+            dst = self._resolve_in_workspace(args.get("destination"))
+            if dst is not None:
+                created.append(dst)
+        elif name == "edit_files":
+            edits = args.get("edits") if isinstance(args.get("edits"), list) else args.get("files")
+            if isinstance(edits, list):
+                for item in edits:
+                    target = self._resolve_in_workspace(item.get("path") if isinstance(item, dict) else None)
+                    if target is not None:
+                        created.append(target)
+        else:
+            target = self._resolve_in_workspace(args.get("path"))
+            if target is not None:
+                created.append(target)
+        return created, removed
+
+    @staticmethod
+    def _path_covered_by(path: Path, candidates: list[Path]) -> bool:
+        return any(path == item or path.is_relative_to(item) for item in candidates)
+
     def verify(self) -> ReportVerification | None:
         if not self.explicit_request and self.attempted_writes == 0:
             return None
@@ -493,8 +529,17 @@ class GeneralWriteVerifier:
         primary_path: Path | None = None
         verified_paths: list[str] = []
         if self.succeeded_ops:
+            op_targets = [self._op_targets(name, args) for name, args in self.succeeded_ops]
             all_ok = True
-            for name, args in self.succeeded_ops:
+            for idx, (name, args) in enumerate(self.succeeded_ops):
+                created, removed = op_targets[idx]
+                later_created = [p for c, _ in op_targets[idx + 1:] for p in c]
+                later_removed = [p for _, r in op_targets[idx + 1:] for p in r]
+                # 同一次任务内先写后删/移走（如清理临时复现脚本），或先删后重建，跳过已被后续操作覆盖的旧状态校验。
+                if created and all(self._path_covered_by(p, later_removed) for p in created):
+                    continue
+                if removed and not created and all(self._path_covered_by(p, later_created) for p in removed):
+                    continue
                 ok, file_path = self._verify_op(name, args)
                 if not ok:
                     all_ok = False

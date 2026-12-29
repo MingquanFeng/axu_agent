@@ -274,3 +274,30 @@ def test_readonly_execution_mode_does_not_fail_write_verification_when_no_writes
     )
     assert isinstance(verifier, GeneralWriteVerifier)
     assert verifier.verify() is None
+
+
+def test_general_write_verifier_allows_write_then_delete_temp_file(tmp_path) -> None:
+    """同一次任务中先写临时复现脚本再删除（delete_file），不应把整体写入核验误判为失败。"""
+    workspace = tmp_path / "temp_cleanup_ws"
+    workspace.mkdir()
+    verifier = GeneralWriteVerifier(str(workspace), "开发项目并验证")
+
+    keep = workspace / "app.py"
+    keep.write_text("print('ok')\n", encoding="utf-8")
+    _observe(verifier, "write_file", "app.py", "w-keep")
+
+    repro_dir = workspace / ".axu-repro"
+    repro_dir.mkdir()
+    repro = repro_dir / "diag.py"
+    repro.write_text("print('diag')\n", encoding="utf-8")
+    _observe(verifier, "write_file", ".axu-repro/diag.py", "w-tmp")
+
+    repro.unlink()
+    _observe(verifier, "delete_file", ".axu-repro/diag.py", "d-tmp")
+
+    res = verifier.verify()
+    assert res is not None
+    assert res.status == "passed"
+    assert res.checks["targets_verified"] is True
+    assert res.path == str(keep)
+

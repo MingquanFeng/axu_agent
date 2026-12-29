@@ -772,9 +772,14 @@ class PlanState:
             for rec in self.acceptance_checks.values():
                 acc_id = rec.get("acceptance_id") or "general"
                 status = rec.get("status") or "not_run"
+                # 非必验的通用探测/临时命令（如 java -version）在源码修改后置为 stale 不应阻塞收尾；真实失败仍阻塞。
+                if acc_id == "general" and not rec.get("required") and status == "stale":
+                    continue
                 if status != "passed":
                     reasons.append(f"验收项 {acc_id} 状态为 {status}（{rec.get('summary') or '未通过'}）")
                 elif current_code_digest and rec.get("code_digest") and rec.get("code_digest") != current_code_digest:
+                    if acc_id == "general" and not rec.get("required"):
+                        continue
                     reasons.append(f"验收项 {acc_id} 的检查基于旧代码版本，当前版本待复验")
         return reasons
 

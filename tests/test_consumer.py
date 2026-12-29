@@ -189,6 +189,32 @@ assert.equal(currentAssistantBubble, null);
     )
 
 
+def test_consumer_clears_draft_on_gate_retry_and_strips_raw_tool_call():
+    """收到 model.gate_retry 时应丢弃前序草稿文本，并剥离正文尾部泄漏的原始 <tool_call> 标签。"""
+    from langchain_core.messages import AIMessageChunk
+
+    class GateRetryAgent:
+        def stream(self, *args, **kwargs):
+            yield "messages", (AIMessageChunk(content="前序草稿总结"), {})
+            yield "custom", {"type": "model.gate_retry", "reason": "需先完成复验"}
+            yield "messages", (AIMessageChunk(content="最终正式总结<tool_call><function=run_command></tool_call>"), {})
+            yield "values", {"messages": [HumanMessage(content="任务"), AIMessage(content="最终正式总结")]}
+
+    async def scenario():
+        queue = asyncio.Queue(maxsize=64)
+        thread = _run_consumer(GateRetryAgent(), queue, asyncio.get_running_loop())
+        events = await _collect(queue)
+        thread.join(timeout=5)
+        return events
+
+    events = asyncio.run(scenario())
+    end = events[-1]
+    assert isinstance(end, RunEnd)
+    assert end.output == "最终正式总结"
+    assert "前序草稿总结" not in end.output
+    assert "<tool_call>" not in end.output
+
+
 def test_normal_run_emits_events_in_order():
     """正常跑完：工具事件 → 模型文本 → run.end。"""
     async def scenario():

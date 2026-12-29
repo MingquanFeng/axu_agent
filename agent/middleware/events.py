@@ -190,14 +190,23 @@ def _repair_error(ctx: object, name: str, args: dict[str, Any]) -> str:
     return ""
 
 
+_NON_VERIFICATION_PROBES = frozenset({
+    "ls", "dir", "pwd", "which", "where", "whoami", "id", "uname", "hostname",
+    "lsof", "pgrep", "ps", "ss", "netstat", "stat", "file", "du", "df",
+    "cat", "head", "tail", "wc", "find", "grep", "rg", "fd",
+})
+
+
 def _is_non_verification_argv(argv: Any) -> bool:
-    """在 command_result 缺失 category（文本兜底路径）时，仍识别复现脚本与依赖安装命令。"""
+    """在 command_result 缺失 category（文本兜底路径）时，仍识别复现脚本、依赖安装与只读探查命令。"""
     if not isinstance(argv, list) or not argv:
         return False
     parts = [str(x).replace("\\", "/") for x in argv]
     if any(p.removeprefix("./").startswith(".axu-repro/") or "/.axu-repro/" in p for p in parts):
         return True
     head = Path(parts[0]).name.lower() if parts else ""
+    if head in _NON_VERIFICATION_PROBES:
+        return True
     if head in {"npm", "pnpm"} and len(parts) >= 2 and parts[1] in {"ci", "install"}:
         return True
     if head == "uv" and len(parts) >= 2 and (parts[1] in {"venv", "sync"} or parts[1:3] == ["pip", "install"]):
@@ -632,6 +641,13 @@ class EventBridgeMiddleware(AgentMiddleware):
         if ctx is not None and cmd_ok:
             sig_map = getattr(ctx, "succeeded_tool_signatures", None)
             if isinstance(sig_map, dict):
+                # 有状态常驻预览启停互清计数，避免「启动→停服→再启动」被防重复循环保护误杀。
+                if name == "stop_local_preview":
+                    for k in [k for k in sig_map if k.startswith("start_local_preview:")]:
+                        sig_map.pop(k, None)
+                elif name == "start_local_preview":
+                    for k in [k for k in sig_map if k.startswith("stop_local_preview:")]:
+                        sig_map.pop(k, None)
                 tool_sig = f"{name}:{json.dumps(args or {}, ensure_ascii=False, sort_keys=True, default=str)}"
                 sig_map[tool_sig] = sig_map.get(tool_sig, 0) + 1
         if ctx is not None:

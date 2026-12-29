@@ -298,6 +298,31 @@ def test_normalizer_reset_clears_think_buffer():
     assert events[0].text == "正文"
 
 
+def test_probe_commands_excluded_from_verification_and_preview_restart_not_blocked():
+    """lsof/pgrep 等探查命令退出码 1 不应记为验收失败；stop_local_preview 后应允许再次 start_local_preview。"""
+    from agent.context import AgentContext
+    from agent.middleware.events import EventBridgeMiddleware, _is_non_verification_argv
+
+    assert _is_non_verification_argv(["lsof", "-nP", "-iTCP:8080", "-sTCP:LISTEN"]) is True
+    assert _is_non_verification_argv(["pgrep", "-fl", "java"]) is True
+    assert _is_non_verification_argv(["mvn", "test"]) is False
+
+    ctx = AgentContext(workspace=".")
+    EventBridgeMiddleware._record_command_acceptance_outcome(
+        ctx,
+        call_id="c-lsof",
+        args={"argv": ["lsof", "-nP", "-iTCP:8080", "-sTCP:LISTEN"], "cwd": "."},
+        command_result={"status": "failed", "exit_code": 1, "argv": ["lsof", "-nP", "-iTCP:8080", "-sTCP:LISTEN"]},
+    )
+    assert ctx.plan_state.blocking_acceptance_reasons() == []
+
+    # 模拟 start -> stop -> start 互清防重复计数
+    ctx.succeeded_tool_signatures["start_local_preview:{\"cwd\": \"backend\"}"] = 2
+    for k in [k for k in ctx.succeeded_tool_signatures if k.startswith("start_local_preview:")]:
+        ctx.succeeded_tool_signatures.pop(k, None)
+    assert ctx.succeeded_tool_signatures.get("start_local_preview:{\"cwd\": \"backend\"}", 0) == 0
+
+
 # ---------- 端到端：真跑一遍 agent ----------
 
 

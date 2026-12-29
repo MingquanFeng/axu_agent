@@ -43,6 +43,7 @@ import asyncio
 # logging：记录运行历史的回调失败不能影响事件流。
 import logging
 from pathlib import Path
+import re
 
 # threading：取消标志用（跨线程安全）。
 import threading
@@ -60,6 +61,7 @@ from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, Too
 # BaseEvent / ModelText / RunCancelled / RunEnd / RunError：事件模型。
 from runtime.events import (
     BaseEvent,
+    ModelGateRetry,
     ModelText,
     RunCancelled,
     RunEnd,
@@ -280,6 +282,11 @@ class StreamConsumer:
                         chunk = None
 
                     for event in self.normalizer.normalize(mode, payload):
+                        if isinstance(event, ModelGateRetry):
+                            # 闸门回跳后放弃前序草稿，与前端清理草稿气泡一致，避免最终输出两段拼接。
+                            text_parts.clear()
+                            turn_text_start = 0
+                            saw_tool_call_chunk = False
                         if isinstance(event, ModelText):
                             if isinstance(chunk, AIMessageChunk) and saw_tool_call_chunk:
                                 continue
@@ -374,6 +381,8 @@ class StreamConsumer:
         if not output:
             # 无流式正文时使用最终状态中的文本；模型异常已经走 run.error。
             output = _last_message_text(final_state.get("messages", []))
+        if "<tool_call>" in output:
+            output = re.sub(r"<tool_call>[\s\S]*?(?:</tool_call>|$)", "", output).strip()
         if not output.strip():
             # 内部权限提示不能代替模型的答复；正常结束流也不代表任务完成。
             self._emit_terminal(RunError(

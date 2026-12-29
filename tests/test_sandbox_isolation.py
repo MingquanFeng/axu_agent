@@ -693,3 +693,58 @@ def test_external_network_still_denied():
     finally:
         commands_mod._COMMAND_ALLOW_LOOPBACK.reset(tok)
     assert status == "succeeded" and code == 0, out
+
+
+@pytest.mark.skipif(not sandbox_mod.is_os_sandbox_supported(), reason="需要 macOS sandbox-exec")
+def test_macos_sandbox_allows_jvm_attach_file_only_while_blocking_other_darwin_tmp_writes(tmp_path):
+    """macOS 沙箱允许 JVM 自附加所需的 .attach_pid*/.java_pid* 临时文件与本地 Unix 套接字，但仍拦截系统临时目录的其他任意写入。"""
+    import subprocess
+    import tempfile
+
+    ws = tmp_path / "jvm-attach-ws"
+    ws.mkdir()
+    darwin_tmp = Path(tempfile.gettempdir()).resolve()
+    attach_path = darwin_tmp / ".attach_pid999999"
+    evil_path = darwin_tmp / "axu_sandbox_should_deny_write.txt"
+    for p in (attach_path, evil_path):
+        p.unlink(missing_ok=True)
+
+    with sandbox_mod.sandbox_temp_dir(prefix="axu-test-attach-") as sb_tmp:
+        cmd, enabled = sandbox_mod.wrap_command_for_sandbox(
+            [
+                sys.executable,
+                "-c",
+                (
+                    "import os, pathlib, socket\n"
+                    f"attach = pathlib.Path({str(attach_path)!r})\n"
+                    f"evil = pathlib.Path({str(evil_path)!r})\n"
+                    "attach.write_text('ok')\n"
+                    "attach.unlink()\n"
+                    "try:\n"
+                    "    evil.write_text('bad')\n"
+                    "    print('EVIL_WRITTEN')\n"
+                    "except PermissionError:\n"
+                    "    print('EVIL_DENIED')\n"
+                    f"sock_path = os.path.join({str(sb_tmp)!r}, 'ipc.sock')\n"
+                    "srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)\n"
+                    "srv.bind(sock_path)\n"
+                    "srv.listen(1)\n"
+                    "cli = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)\n"
+                    "cli.connect(sock_path)\n"
+                    "cli.close(); srv.close()\n"
+                    "print('UNIX_OK')\n"
+                ),
+            ],
+            workspace=ws,
+            temp_dir=sb_tmp,
+            allow_network=False,
+            allow_loopback_only=True,
+        )
+        assert enabled is True
+        proc = subprocess.run(cmd, cwd=str(ws), capture_output=True, text=True, timeout=15)
+
+    assert proc.returncode == 0, proc.stderr
+    assert "EVIL_DENIED" in proc.stdout
+    assert "UNIX_OK" in proc.stdout
+    assert not evil_path.exists()
+

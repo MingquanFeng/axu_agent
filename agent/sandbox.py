@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from pathlib import Path
+import re
 import shutil
 import sys
 import tempfile
@@ -121,15 +122,26 @@ def build_macos_sandbox_profile(
     deny_write_paths: Iterable[Path] = (),
 ) -> str:
     """构造 macOS sandbox-exec SBPL 策略：限工作区/临时目录写、禁写原目录、禁读敏感目录、按需禁网或仅放行回环。"""
+    darwin_tmp = _resolve_existing_or_norm(Path(tempfile.gettempdir()))
     lines = ["(version 1)", "(allow default)"]
     if not allow_network:
         lines.append("(deny network*)")
         if allow_loopback_only:
+            unix_dirs: list[Path] = [_resolve_existing_or_norm(temp_dir)]
+            if darwin_tmp not in unix_dirs:
+                unix_dirs.append(darwin_tmp)
             lines.extend([
                 '(allow network-bind (local ip "localhost:*"))',
                 '(allow network-inbound (local ip "localhost:*"))',
                 '(allow network-outbound (remote ip "localhost:*"))',
             ])
+            for udir in unix_dirs:
+                uq = _sbpl_quote(str(udir))
+                lines.extend([
+                    f'(allow network-bind (local unix-socket (subpath "{uq}")))',
+                    f'(allow network-inbound (local unix-socket (subpath "{uq}")))',
+                    f'(allow network-outbound (remote unix-socket (subpath "{uq}")))',
+                ])
 
     # 显式收紧全盘写权限，仅开放当前工作区、本次专用临时目录及基础设备节点。
     lines.append('(deny file-write* (subpath "/"))')
@@ -138,7 +150,10 @@ def build_macos_sandbox_profile(
         write_subpaths.insert(0, _resolve_existing_or_norm(workspace))
 
     allow_rules = [f'    (subpath "{_sbpl_quote(str(p))}")' for p in write_subpaths]
+    # HotSpot JVM 自附加（Mockito/ByteBuddy）硬编码在系统临时目录创建 .attach_pid*/.java_pid*，忽略 TMPDIR
+    jvm_attach_re = _sbpl_quote(f"^{re.escape(str(darwin_tmp))}/\\.(attach|java)_pid[0-9]+(\\.tmp)?$")
     allow_rules.extend([
+        f'    (regex "{jvm_attach_re}")',
         '    (literal "/dev/null")',
         '    (literal "/dev/zero")',
         '    (literal "/dev/dtracehelper")',

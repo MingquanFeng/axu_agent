@@ -36,7 +36,7 @@ from .isolated_copy import EXCLUDED_DIR_NAMES, ISOLATED_ENV_DIRNAME
 # - 提高默认任务级预算初值与续期增量，同时保留模型/工具调用上限、时长上限与 3 轮修复熔断。
 DEFAULT_TASK_MODEL_CALLS = 60
 DEFAULT_TASK_TOOL_CALLS = 100
-DEFAULT_TASK_TOKENS = 1_800_000
+DEFAULT_TASK_TOKENS = 4_000_000
 DEFAULT_TASK_DURATION_SECONDS = 5400
 
 
@@ -67,9 +67,9 @@ def renew_exhausted_budget_limits(
 
     if isinstance(used_tokens, int):
         if used_tokens >= max_tokens:
-            updated["max_run_tokens"] = used_tokens + 800_000
-        elif max_tokens - used_tokens < 400_000:
-            updated["max_run_tokens"] = used_tokens + 400_000
+            updated["max_run_tokens"] = used_tokens + 1_500_000
+        elif max_tokens - used_tokens < 600_000:
+            updated["max_run_tokens"] = used_tokens + 600_000
 
     used_dur_sec = int((max(0, int(used_duration_ms)) + 999) // 1000)
     if used_dur_sec >= max_dur:

@@ -603,7 +603,10 @@ def test_fullstack_budget_calibration_and_web_acceptance_matching():
     TimingMiddleware._enforce_hard_budget(ctx_ok)
 
     ctx_over = AgentContext(run_id="r-fs2", dev_task_id="t-fs2")
-    ctx_over.metrics.record_model({"input_tokens": 1_750_000, "output_tokens": 50_000, "total_tokens": 1_800_000}, 100)
+    ctx_over.metrics.record_model(
+        {"input_tokens": DEFAULT_TASK_TOKENS - 50_000, "output_tokens": 50_000, "total_tokens": DEFAULT_TASK_TOKENS},
+        100,
+    )
     with pytest.raises(RunBudgetExceededError, match="Token 预算已用尽"):
         TimingMiddleware._enforce_hard_budget(ctx_over)
 

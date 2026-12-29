@@ -661,11 +661,13 @@ class EventBridgeMiddleware(AgentMiddleware):
                     self._invalidate_acceptance_after_change(ctx, [])
                 if not is_non_verify:
                     if cmd_status in {"succeeded", "passed"}:
-                        if not (hasattr(ctx, "plan_state") and ctx.plan_state.blocking_acceptance_reasons(after_d)):
-                            ctx.pending_verify_after_edit = False
-                            ctx.verify_gate_reminded = False
+                        ctx.pending_verify_after_edit = False
+                        ctx.verify_gate_reminded = False
                     else:
                         ctx.pending_verify_after_edit = True
+            elif name == "run_local_acceptance" and cmd_ok:
+                ctx.pending_verify_after_edit = False
+                ctx.verify_gate_reminded = False
         self._record_plan_receipt(ctx, name, ok=cmd_ok, args=args)
         if modified_by_user:
             # 审批改参生效后显式回传给模型，避免模型继续按旧参数描述结果。

@@ -3122,7 +3122,64 @@ function setMessageContent(bubble, text, formatted = false) {
   }
 }
 
-function addMessage(role, label, text = "") {
+function extractUserAttachmentsFromText(text) {
+  if (typeof text !== "string" || !text) return { cleanText: "", paths: [] };
+  const match = text.match(/(?:\r?\n){1,2}\[附带图片：([^\]]+)\]\s*$/);
+  if (!match) return { cleanText: text, paths: [] };
+  const paths = match[1]
+    .split("、")
+    .map((item) => item.trim())
+    .filter(Boolean);
+  return {
+    cleanText: text.slice(0, match.index).trimEnd(),
+    paths,
+  };
+}
+
+function appendUserAttachmentGallery(bubble, items) {
+  if (!bubble || !Array.isArray(items) || !items.length) return;
+  const gallery = document.createElement("div");
+  gallery.className = "user-message-attachments";
+  for (const item of items) {
+    const path = typeof item === "string" ? item : (item?.path || "");
+    const name = (typeof item === "object" && item?.name) || path.split("/").pop() || "图片";
+    const card = document.createElement("div");
+    card.className = "user-message-attachment";
+    card.title = path || name;
+
+    const mountImage = (src) => {
+      const img = document.createElement("img");
+      img.src = src;
+      img.alt = name;
+      img.addEventListener("click", () => {
+        if (path && typeof openArtifactPreview === "function") {
+          void openArtifactPreview(path);
+        }
+      });
+      card.replaceChildren(img);
+    };
+
+    if (typeof item === "object" && item?.previewUrl) {
+      mountImage(item.previewUrl);
+    } else if (path) {
+      const fallback = document.createElement("span");
+      fallback.className = "user-message-attachment-name";
+      fallback.textContent = name;
+      card.append(fallback);
+      void serviceFetch(`/artifacts/preview?path=${encodeURIComponent(path)}`)
+        .then(async (resp) => {
+          if (!resp.ok) return;
+          const data = await resp.json();
+          if (data?.data_url) mountImage(data.data_url);
+        })
+        .catch(() => {});
+    }
+    gallery.append(card);
+  }
+  bubble.append(gallery);
+}
+
+function addMessage(role, label, text = "", attachments = []) {
   const welcome = $("#welcome");
   if (welcome) {
     welcome.remove();
@@ -3137,14 +3194,24 @@ function addMessage(role, label, text = "") {
   caption.textContent = role === "user" ? "" : label;
   const bubble = document.createElement("div");
   bubble.className = "bubble";
-  setMessageContent(bubble, text, role === "assistant" && label === "Agent");
+  let displayText = text;
+  let displayAttachments = Array.isArray(attachments) ? attachments : [];
   if (role === "user") {
+    const parsed = extractUserAttachmentsFromText(text);
+    displayText = parsed.cleanText;
+    if (!displayAttachments.length && parsed.paths.length) {
+      displayAttachments = parsed.paths;
+    }
+  }
+  setMessageContent(bubble, displayText, role === "assistant" && label === "Agent");
+  if (role === "user") {
+    appendUserAttachmentGallery(bubble, displayAttachments);
     const editBtn = document.createElement("button");
     editBtn.type = "button";
     editBtn.className = "msg-edit-btn";
     editBtn.textContent = "编辑重发";
     editBtn.addEventListener("click", () => {
-      input.value = bubble.textContent || text;
+      input.value = displayText || text;
       input.focus();
     });
     caption.append(editBtn);
@@ -4379,7 +4446,7 @@ form.addEventListener("submit", async (submitEvent) => {
   const sendingAttachments = [...pendingAttachments];
   const attachmentPaths = sendingAttachments.map((item) => item.path);
 
-  addMessage("user", "你", instruction);
+  addMessage("user", "你", instruction, sendingAttachments);
   if (!currentThreadTitle) updateChatSessionHeader(compactThreadTitle(instruction, 48));
   lastUserInstruction = instruction;
   lastUserAttachments = attachmentPaths;

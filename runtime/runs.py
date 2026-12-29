@@ -442,6 +442,13 @@ class RunManager:
             handle.approval_broker.pause_pending()
         return True
 
+    def steer(self, run_id: str, instruction: str) -> bool:
+        """向正在运行的任务注入一条中途插话指令，等待下一轮模型边界生效。"""
+        handle = self.get(run_id)
+        if handle is None or handle.ctx is None or not hasattr(handle.ctx, "enqueue_steering"):
+            return False
+        return bool(handle.ctx.enqueue_steering(instruction))
+
     def is_session_tool_allowed(
         self,
         owner: str,

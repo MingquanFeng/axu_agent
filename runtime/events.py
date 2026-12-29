@@ -225,6 +225,13 @@ class RunProgress(BaseEvent):
     note: str = ""
 
 
+class RunSteered(BaseEvent):
+    """任务运行中途收到用户插话纠偏，已登记等待下一轮模型思考注入。"""
+
+    type: Literal["run.steered"] = "run.steered"
+    instruction: str = ""
+
+
 class ReportVerification(BaseModel):
     """磁盘核验结果；只针对明确的 Markdown 报告任务。"""
 
@@ -368,6 +375,7 @@ EVENT_CLASSES: dict[str, type[BaseEvent]] = {
     "approval.request": ApprovalRequest,
     "approval.expired": ApprovalExpired,
     "run.progress": RunProgress,
+    "run.steered": RunSteered,
     "run.end": RunEnd,
     "run.cancelled": RunCancelled,
     "run.paused": RunPaused,

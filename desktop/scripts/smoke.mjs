@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 
 const desktopDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const repoRoot = path.resolve(desktopDir, "..");
-const venvPython = path.join(repoRoot, ".venv", "bin", "python");
+const venvPython = process.env.AXU_SMOKE_PYTHON || path.join(repoRoot, ".venv", "bin", "python");
 
 const pyScript = `
 import functools, http.server, json, socketserver, threading, urllib.parse
@@ -67,18 +67,31 @@ class MockWS {
   send(raw) {
     const msg = JSON.parse(raw);
     if (msg.type === "run.start") {
+      this._runSeq = (this._runSeq || 0) + 1;
       const emit = (ev, delay) => setTimeout(() => {
         this._emit("message", { data: JSON.stringify(ev) });
       }, delay);
-      const rid = "run-smoke-1";
-      emit({ version: 1, type: "run.start", run_id: rid, thread_id: msg.thread_id || "thread-smoke", sequence: 1 }, 20);
-      emit({ version: 1, type: "tool.start", run_id: rid, call_id: "call-1", name: "write_file", args: { path: "smoke.txt" }, sequence: 2 }, 40);
-      emit({ version: 1, type: "approval.request", run_id: rid, call_id: "call-1", name: "write_file", risk_level: "workspace_write", allow_session: true, args: { path: "smoke.txt", content: "ok" }, sequence: 3 }, 60);
+      const rid = "run-smoke-" + this._runSeq;
+      this._lastRunId = rid;
+      if (this._runSeq === 1) {
+        emit({ version: 1, type: "run.start", run_id: rid, thread_id: msg.thread_id || "thread-smoke", sequence: 1 }, 20);
+        emit({ version: 1, type: "tool.start", run_id: rid, call_id: "call-1", name: "write_file", args: { path: "smoke.txt" }, sequence: 2 }, 40);
+        emit({ version: 1, type: "approval.request", run_id: rid, call_id: "call-1", name: "write_file", risk_level: "workspace_write", allow_session: true, args: { path: "smoke.txt", content: "ok" }, sequence: 3 }, 60);
+      } else {
+        emit({ version: 1, type: "run.start", run_id: rid, thread_id: msg.thread_id || "thread-smoke", sequence: 1 }, 20);
+        emit({ version: 1, type: "model.text", run_id: rid, text: "排队任务已完成：" + msg.instruction, sequence: 2 }, 40);
+        emit({ version: 1, type: "run.end", run_id: rid, output: "排队任务已完成：" + msg.instruction, duration_ms: 80, messages: 2, sequence: 3 }, 60);
+      }
+    } else if (msg.type === "run.steer") {
+      const emit = (ev, delay) => setTimeout(() => {
+        this._emit("message", { data: JSON.stringify(ev) });
+      }, delay);
+      emit({ version: 1, type: "run.steered", run_id: msg.run_id || this._lastRunId || "run-smoke-1", instruction: msg.instruction }, 15);
     } else if (msg.type === "approval.respond") {
       const emit = (ev, delay) => setTimeout(() => {
         this._emit("message", { data: JSON.stringify(ev) });
       }, delay);
-      const rid = "run-smoke-1";
+      const rid = this._lastRunId || "run-smoke-1";
       emit({ version: 1, type: "tool.end", run_id: rid, call_id: "call-1", name: "write_file", ok: true, result_preview: "ok", sequence: 4 }, 20);
       emit({ version: 1, type: "model.text", run_id: rid, text: "冒烟任务已完成。\\n\\n[未验证提醒] 测试提醒渲染。", sequence: 5 }, 40);
       emit({ version: 1, type: "run.end", run_id: rid, output: "冒烟任务已完成。\\n\\n[未验证提醒] 测试提醒渲染。", duration_ms: 120, messages: 2, sequence: 6 }, 60);
@@ -236,13 +249,43 @@ try:
         # 验证项目区标题
         assert page.locator("#sidebarThreadTitle").inner_text().strip() == "项目"
 
-        # 发送任务并走通 工具卡 -> 审批 -> 完成
+        # 发送任务并走通 工具卡 -> 执行中排队输入 -> 审批 -> 自动衔接执行
         composer = page.locator("#messageInput")
+        composer.click()
         composer.fill("执行前端冒烟测试")
         composer.press("Enter")
         page.wait_for_selector("#approvalPanel:not([hidden])", timeout=3000)
+
+        # 验证执行期间输入框保持可用、按钮二合一（空输入显示停止、有输入切回发送、隐藏暂停）
+        assert composer.is_enabled(), "messageInput should stay enabled while task is running"
+        assert not page.locator("#pauseButton").is_visible(), "pauseButton should stay hidden"
+        assert page.locator("#cancelButton").is_visible(), "cancelButton should be visible when busy with empty input"
+        assert not page.locator("#sendButton").is_visible(), "sendButton should be hidden when busy with empty input"
+        composer.fill("立即插话改方向测试")
+        assert page.locator("#sendButton").is_visible(), "sendButton should appear when typing while busy"
+        assert not page.locator("#cancelButton").is_visible(), "cancelButton should hide when typing while busy"
+        composer.press("Enter")
+        assert page.locator("#cancelButton").is_visible(), "cancelButton should return after queuing"
+        assert not page.locator("#sendButton").is_visible(), "sendButton should hide after queuing"
+        composer.fill("排队执行的后续任务")
+        composer.press("Enter")
+        page.wait_for_selector("#composerQueue:not([hidden])", timeout=2000)
+        assert "立即插话改方向测试" in page.locator("#composerQueue").inner_text()
+        assert "排队执行的后续任务" in page.locator("#composerQueue").inner_text()
+        page.locator("#composerQueue .composer-queue-item-btn.is-steer").first.click()
+        page.wait_for_function("() => document.body.innerText.includes('已登记中途插话') && document.body.innerText.includes('立即插话改方向测试')", timeout=3000)
+        msg_box = page.locator("#messages > .message").first.bounding_box()
+        comp_box = page.locator(".composer").bounding_box()
+        assert msg_box and comp_box, "bounding boxes should exist"
+        assert abs(msg_box["x"] - comp_box["x"]) <= 2 and abs(msg_box["width"] - comp_box["width"]) <= 2, (
+            f"message and composer width mismatch: msg={msg_box}, composer={comp_box}"
+        )
+        assert comp_box["height"] <= 92, f"composer too tall: {comp_box}"
+
         page.locator("#approvalApproveButton, button:has-text('仅允许本次'), button:has-text('允许')").first.click()
         page.wait_for_function("() => document.body.innerText.includes('[未验证提醒]')", timeout=3000)
+        page.wait_for_function("() => document.body.innerText.includes('排队任务已完成：排队执行的后续任务')", timeout=3000)
+        assert not page.locator("#composerQueue").is_visible(), "queue should be hidden after auto-dispatch"
 
         # 验证项目下默认显示 6 条会话、不显示目录路径和消息数、点击显示更多可展开剩余会话
         page.wait_for_function("() => document.querySelectorAll('#sidebarThreadList .thread-item').length === 6", timeout=3000)
@@ -256,8 +299,8 @@ try:
         page.evaluate("""() => {
           const ws = window.__mockWS;
           if (ws && ws._emit) {
-            ws._emit("message", { data: JSON.stringify({ version: 1, type: 'run.start', run_id: 'run-smoke-2', thread_id: 'thread-smoke', sequence: 1 }) });
-            ws._emit("message", { data: JSON.stringify({ version: 1, type: 'approval.request', run_id: 'run-smoke-2', call_id: 'call-web-1', name: 'fetch_web_page', risk_level: 'external_read', allow_session: true, args: { url: 'https://docs.python.org/3/' }, sequence: 2 }) });
+            ws._emit("message", { data: JSON.stringify({ version: 1, type: 'run.start', run_id: 'run-smoke-web', thread_id: 'thread-smoke', sequence: 1 }) });
+            ws._emit("message", { data: JSON.stringify({ version: 1, type: 'approval.request', run_id: 'run-smoke-web', call_id: 'call-web-1', name: 'fetch_web_page', risk_level: 'external_read', allow_session: true, args: { url: 'https://docs.python.org/3/' }, sequence: 2 }) });
           }
         }""")
         page.wait_for_selector("#approvalPanel:not([hidden])", timeout=3000)
@@ -266,7 +309,7 @@ try:
         page.evaluate("""() => {
           const ws = window.__mockWS;
           if (ws && ws._emit) {
-            ws._emit("message", { data: JSON.stringify({ version: 1, type: 'run.cancelled', run_id: 'run-smoke-2', reason: 'smoke cleanup', sequence: 3 }) });
+            ws._emit("message", { data: JSON.stringify({ version: 1, type: 'run.cancelled', run_id: 'run-smoke-web', reason: 'smoke cleanup', sequence: 3 }) });
           }
         }""")
         page.wait_for_timeout(80)
@@ -369,20 +412,34 @@ try:
         page.locator("#modelSwitchButton").click()
 
         # 验证「完全允许」会弹出风险提示弹窗，取消保持原模式，确认后持久化并在刷新后保持
-        page.select_option("#executionModeSelect", "allow_all")
+        page.locator("#execSettingsButton").click()
+        page.locator('#execSettingsMenu [data-exec-mode="allow_all"]').click()
         page.wait_for_selector("#allowAllConfirmDialog.axu-modal-open[open]", timeout=2000)
         page.locator("#cancelAllowAllButton").click()
         assert page.locator("#executionModeSelect").input_value() == "standard", "canceling allow_all should keep previous mode"
-        page.select_option("#executionModeSelect", "allow_all")
+        page.locator("#execSettingsButton").click()
+        page.locator('#execSettingsMenu [data-exec-mode="allow_all"]').click()
         page.wait_for_selector("#allowAllConfirmDialog.axu-modal-open[open]", timeout=2000)
         page.locator("#confirmAllowAllButton").click()
         assert page.locator("#executionModeSelect").input_value() == "allow_all", "confirming allow_all should apply mode"
+        # 验证刷新后持久化的待执行队列可自动恢复（且停在待确认状态，不自动发送）
+        page.evaluate("""() => {
+          localStorage.setItem("axu-agent.followup-queues.v1", JSON.stringify({
+            "__draft__": [{ id: "q-persist-1", instruction: "重启后恢复的排队任务", attachments: [] }]
+          }));
+        }""")
         page.reload(wait_until="domcontentloaded")
-        page.wait_for_selector("#executionModeSelect", timeout=5000)
+        page.wait_for_selector("#execSettingsButton", timeout=5000)
         page.wait_for_timeout(150)
         assert not page.locator("#onboardingDialog.axu-modal-open[open]").is_visible(), "onboarding must not reopen after seen"
         assert page.locator("#executionModeSelect").input_value() == "allow_all", "executionModeSelect should persist across reload"
-        page.select_option("#executionModeSelect", "standard")
+        page.wait_for_selector("#composerQueue:not([hidden])", timeout=2000)
+        assert "重启后恢复的排队任务" in page.locator("#composerQueue").inner_text()
+        assert "已暂停自动发送" in page.locator("#composerQueue").inner_text()
+        page.locator("#composerQueue button:has-text('清空')").click()
+        assert not page.locator("#composerQueue").is_visible(), "clearing restored queue should hide it"
+        page.locator("#execSettingsButton").click()
+        page.locator('#execSettingsMenu [data-exec-mode="standard"]').click()
         browser.close()
 finally:
     httpd.shutdown()

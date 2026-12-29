@@ -165,7 +165,13 @@ const cancelTaskFormButton = $("#cancelTaskFormButton");
 const tasksList = $("#tasksList");
 const workspaceUploadInput = $("#workspaceUploadInput");
 const workspaceUploadButton = $("#workspaceUploadButton");
+const composerQueue = $("#composerQueue");
 const composerAttachments = $("#composerAttachments");
+const FOLLOWUP_QUEUE_STORAGE_KEY = "axu-agent.followup-queues.v1";
+const FOLLOWUP_QUEUE_DRAFT_KEY = "__draft__";
+let isTaskBusy = false;
+let queuedFollowups = [];
+let followupQueueSeq = 0;
 const sessionSearchInput = $("#sessionSearchInput");
 const sessionSearchClear = $("#sessionSearchClear");
 const usageCostBadge = $("#usageCostBadge");
@@ -732,7 +738,7 @@ function directoryChoice(path) {
   button.type = "button";
   button.className = "thread-project-row saved-directory";
   button.title = isMissing ? `${path}（目录不存在，可点击右侧菜单移除）` : path;
-  button.disabled = sendButton.disabled;
+  button.disabled = isTaskBusy;
   if (path === currentWorkingDirectory) button.setAttribute("aria-current", "true");
   const copy = document.createElement("span");
   copy.className = "thread-project-copy";
@@ -760,14 +766,14 @@ function directoryChoice(path) {
   menuTrigger.setAttribute("aria-label", `打开工作目录 ${directoryLabel(path)} 的菜单`);
   menuTrigger.setAttribute("aria-haspopup", "menu");
   menuTrigger.setAttribute("aria-expanded", "false");
-  menuTrigger.disabled = sendButton.disabled || path === currentWorkingDirectory;
+  menuTrigger.disabled = isTaskBusy || path === currentWorkingDirectory;
   menuTrigger.addEventListener("click", () => openDirectoryMenu(path, menuTrigger));
   const newChatBtn = document.createElement("button");
   newChatBtn.type = "button";
   newChatBtn.className = "project-new-chat";
   newChatBtn.title = `在 ${directoryLabel(path)} 中新建会话`;
   newChatBtn.setAttribute("aria-label", `在 ${directoryLabel(path)} 中新建会话`);
-  newChatBtn.disabled = sendButton.disabled;
+  newChatBtn.disabled = isTaskBusy;
   newChatBtn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"/></svg>';
   newChatBtn.addEventListener("click", (event) => {
     event.stopPropagation();
@@ -784,7 +790,7 @@ function directoryChoice(path) {
 
 function requestRemoveDirectory(path) {
   closeDirectoryMenu();
-  if (path === currentWorkingDirectory || sendButton.disabled) return;
+  if (path === currentWorkingDirectory || isTaskBusy) return;
   if (window.parent !== window) {
     window.parent.postMessage({ type: "axu-agent.remove-working-directory", path }, window.location.origin);
   } else {
@@ -2439,7 +2445,7 @@ async function loadRunHistory(reset = false) {
 }
 
 async function recoverThread(run, scope = "current") {
-  if (sendButton.disabled) return false;
+  if (isTaskBusy) return false;
   const request = ++recoveryRequest;
   stopHistoryRunWatch();
   try {
@@ -2448,6 +2454,7 @@ async function recoverThread(run, scope = "current") {
     const snapshot = await response.json();
     if (request !== recoveryRequest) return false;
     threadId = snapshot.thread_id || run.thread_id;
+    restoreFollowupQueue(threadId);
     updateChatSessionHeader(run.title || snapshot.title || run.instruction || "");
     activeRunId = null;
     currentTask = null;
@@ -2817,34 +2824,48 @@ function finishCurrentTask(state, description) {
   setTaskState(state, description);
 }
 
+function syncComposerPrimaryAction() {
+  const hasText = Boolean(input?.value?.trim());
+  if (pauseButton) pauseButton.classList.add("hidden");
+  const showStop = isTaskBusy && !hasText;
+  if (cancelButton) cancelButton.classList.toggle("hidden", !showStop);
+  if (sendButton) {
+    sendButton.classList.toggle("hidden", showStop);
+    sendButton.classList.toggle("is-empty", !hasText);
+  }
+}
+
 function setBusy(busy) {
-  if (busy) recoveryRequest++;
-  if (busy) closeDirectoryMenu();
-  sendButton.disabled = busy;
-  input.disabled = busy;
-  newChatButton.disabled = busy;
+  isTaskBusy = Boolean(busy);
+  if (isTaskBusy) recoveryRequest++;
+  if (isTaskBusy) closeDirectoryMenu();
+  sendButton.disabled = false;
+  input.disabled = false;
+  input.placeholder = isTaskBusy ? "执行中，可继续输入并排队等待执行…" : "输入你的任务…";
+  sendButton.title = isTaskBusy ? "加入待执行队列（Enter）" : "发送（Enter）";
+  sendButton.setAttribute("aria-label", isTaskBusy ? "加入待执行队列" : "发送任务");
+  newChatButton.disabled = isTaskBusy;
   // 任务运行期间锁定目录和会话入口，避免同一轮任务跨工作区。
-  if (workingDirectoryButton) workingDirectoryButton.disabled = busy;
-  sidebarChooseDirectory.disabled = busy;
-  document.querySelectorAll(".saved-directory, .directory-menu-trigger, .thread-item-main, .project-new-chat").forEach((item) => { item.disabled = busy; });
-  pauseButton.classList.toggle("hidden", !busy);
-  cancelButton.classList.toggle("hidden", !busy);
-  sendButton.classList.toggle("hidden", busy);
+  if (workingDirectoryButton) workingDirectoryButton.disabled = isTaskBusy;
+  sidebarChooseDirectory.disabled = isTaskBusy;
+  document.querySelectorAll(".saved-directory, .directory-menu-trigger, .thread-item-main, .project-new-chat").forEach((item) => { item.disabled = isTaskBusy; });
   if (executionScopeSelect) executionScopeSelect.classList.toggle("hidden", true);
   if (executionModeSelect) executionModeSelect.classList.toggle("hidden", true);
   const execBtn = document.querySelector("#execSettingsButton");
-  if (execBtn) execBtn.disabled = busy;
-  if (busy) document.querySelector("#execSettingsMenu")?.classList.add("hidden");
+  if (execBtn) execBtn.disabled = isTaskBusy;
+  if (isTaskBusy) document.querySelector("#execSettingsMenu")?.classList.add("hidden");
   const modelBtn = document.querySelector("#modelSwitchButton");
-  if (modelBtn) modelBtn.disabled = busy;
-  if (busy) document.querySelector("#modelSwitchMenu")?.classList.add("hidden");
-  sendButton.classList?.toggle?.("is-busy", busy);
+  if (modelBtn) modelBtn.disabled = isTaskBusy;
+  if (isTaskBusy) document.querySelector("#modelSwitchMenu")?.classList.add("hidden");
+  sendButton.classList?.toggle?.("is-busy", isTaskBusy);
   pauseButton.disabled = false;
   pauseButton.title = "暂停";
   pauseButton.setAttribute("aria-label", "暂停");
   cancelButton.disabled = false;
-  cancelButton.title = "取消（Esc）";
-  cancelButton.setAttribute("aria-label", "取消");
+  cancelButton.title = "停止（Esc）";
+  cancelButton.setAttribute("aria-label", "停止");
+  syncComposerPrimaryAction();
+  renderFollowupQueue();
 }
 
 function scrollToBottom() {
@@ -3210,9 +3231,7 @@ function updateContextUsageWidget(snapshot = null) {
   });
 
   const syncSendEmpty = () => {
-    if (sendButton && input) {
-      sendButton.classList.toggle("is-empty", !input.value.trim());
-    }
+    syncComposerPrimaryAction();
   };
   input?.addEventListener("input", syncSendEmpty);
   form?.addEventListener("submit", () => setTimeout(syncSendEmpty, 0));
@@ -3269,7 +3288,7 @@ function updateRegenerateButton() {
   btn.textContent = "重新生成";
   btn.title = "重新生成最后一轮回复（注意：不会撤销上一轮已发生的副作用）";
   btn.addEventListener("click", async () => {
-    if (activeRunId || sendButton.disabled) return;
+    if (activeRunId || isTaskBusy) return;
     addNotice("正在重新生成最后一轮回复（注意：不会撤销上一轮已发生的副作用，如文件修改或命令执行）。", "warning");
     const regenTarget = lastCompletedRunId;
     const regenInstruction = lastUserInstruction;
@@ -3665,6 +3684,7 @@ function addToolActivity(event) {
   group.active++;
   updateToolRecordGroup(group);
   group.list.append(activity);
+  group.list.scrollTop = group.list.scrollHeight;
   toolCards.set(event.call_id, {
     activity, details, verbEl, label, meta,
     name: event.name || "工具",
@@ -4118,8 +4138,16 @@ function showEvent(event) {
     seenEventSequenceByRun.set(event.run_id, event.sequence);
   }
   if (event.type === "run.start") {
+    const prevThreadId = threadId;
     activeRunId = event.run_id;
+    if (event.thread_id) {
+      threadId = event.thread_id;
+      if (!prevThreadId && queuedFollowups.length) {
+        migrateDraftFollowupQueue(event.thread_id);
+      }
+    }
     if (event.thread_id && typeof runningThreadIds !== "undefined") runningThreadIds.add(event.thread_id);
+    renderFollowupQueue();
     if (typeof lastCompletedRunId !== "undefined") lastCompletedRunId = null;
     if (typeof updateRegenerateButton === "function") updateRegenerateButton();
     currentPlanTodos = [];
@@ -4386,7 +4414,11 @@ function showEvent(event) {
       );
     }
     reattachedRunIds.delete(event.run_id);
-    input.focus();
+    if (!(reportFailed || repairStopped) && queuedFollowups.length > 0) {
+      setTimeout(() => { void dispatchNextQueuedFollowup(); }, 0);
+    } else {
+      input.focus();
+    }
   } else if (event.type === "run.paused") {
     if (typeof clearLiveThinking === "function") clearLiveThinking();
     if (typeof toolRecordGroups !== "undefined" && toolRecordGroups.has(event.run_id)) demoteAssistantBubbleToTimeline(event.run_id);
@@ -4469,6 +4501,12 @@ function showEvent(event) {
       void loadSidebarThreads();
       input.focus();
     }
+  } else if (event.type === "run.steered") {
+    const text = (event.instruction || "").trim();
+    if (text) {
+      addMessage("user", "你 · 中途插话", text);
+    }
+    addNotice("已登记中途插话，将在当前步骤结束后的下一轮思考生效。");
   } else if (event.type === "run.progress") {
     addNotice(event.note || "正在处理");
   }
@@ -4634,11 +4672,217 @@ retryConnectionButton.addEventListener("click", async () => {
   }
 });
 
-form.addEventListener("submit", async (submitEvent) => {
-  submitEvent.preventDefault();
-  const instruction = input.value.trim();
-  if (!instruction || sendButton.disabled) return;
-  const sendingAttachments = [...pendingAttachments];
+function readFollowupQueueStore() {
+  try {
+    const raw = localStorage.getItem(FOLLOWUP_QUEUE_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeFollowupQueueStore(store) {
+  try {
+    const entries = Object.entries(store).filter(([, list]) => Array.isArray(list) && list.length > 0);
+    const trimmed = Object.fromEntries(entries.slice(-30));
+    if (Object.keys(trimmed).length === 0) {
+      localStorage.removeItem(FOLLOWUP_QUEUE_STORAGE_KEY);
+    } else {
+      localStorage.setItem(FOLLOWUP_QUEUE_STORAGE_KEY, JSON.stringify(trimmed));
+    }
+  } catch {
+    // 存储空间受限或隐私模式下静默降级为内存队列
+  }
+}
+
+function followupQueueKey(targetThreadId = threadId) {
+  return targetThreadId || FOLLOWUP_QUEUE_DRAFT_KEY;
+}
+
+function persistFollowupQueue(targetThreadId = threadId) {
+  const store = readFollowupQueueStore();
+  const key = followupQueueKey(targetThreadId);
+  if (queuedFollowups.length) {
+    store[key] = queuedFollowups.map((item) => ({
+      id: item.id,
+      instruction: item.instruction,
+      attachments: Array.isArray(item.attachments) ? item.attachments : [],
+    }));
+  } else {
+    delete store[key];
+  }
+  writeFollowupQueueStore(store);
+}
+
+function migrateDraftFollowupQueue(newThreadId) {
+  if (!newThreadId) return;
+  const store = readFollowupQueueStore();
+  delete store[FOLLOWUP_QUEUE_DRAFT_KEY];
+  if (queuedFollowups.length) {
+    store[newThreadId] = queuedFollowups.map((item) => ({
+      id: item.id,
+      instruction: item.instruction,
+      attachments: Array.isArray(item.attachments) ? item.attachments : [],
+    }));
+  }
+  writeFollowupQueueStore(store);
+}
+
+function restoreFollowupQueue(targetThreadId = threadId) {
+  const store = readFollowupQueueStore();
+  const saved = store[followupQueueKey(targetThreadId)];
+  queuedFollowups = Array.isArray(saved)
+    ? saved
+        .filter((item) => item && typeof item.instruction === "string" && item.instruction.trim())
+        .map((item) => ({
+          id: item.id || `queue-${++followupQueueSeq}`,
+          instruction: item.instruction.trim(),
+          attachments: Array.isArray(item.attachments) ? item.attachments : [],
+        }))
+    : [];
+  renderFollowupQueue();
+}
+
+async function steerQueuedFollowup(index) {
+  if (!isTaskBusy || !activeRunId) return;
+  const item = queuedFollowups[index];
+  if (!item) return;
+  const attachmentPaths = (item.attachments || []).map((a) => a?.path).filter(Boolean);
+  const instruction = attachmentPaths.length
+    ? `${item.instruction}\n[附件路径：${attachmentPaths.join("、")}]`
+    : item.instruction;
+  try {
+    const ws = await connect();
+    ws.send(JSON.stringify({
+      type: "run.steer",
+      run_id: activeRunId,
+      instruction,
+    }));
+    queuedFollowups.splice(index, 1);
+    persistFollowupQueue();
+    renderFollowupQueue();
+  } catch (error) {
+    addNotice(`插话发送失败：${error.message}`, true);
+  }
+}
+
+function renderFollowupQueue() {
+  if (!composerQueue) return;
+  composerQueue.replaceChildren();
+  if (!queuedFollowups.length) {
+    composerQueue.hidden = true;
+    return;
+  }
+  composerQueue.hidden = false;
+  const head = document.createElement("div");
+  head.className = "composer-queue-head";
+  const titleWrap = document.createElement("div");
+  titleWrap.className = "composer-queue-title";
+  titleWrap.textContent = `待执行队列（${queuedFollowups.length}）`;
+  const hint = document.createElement("span");
+  hint.className = "composer-queue-hint";
+  hint.textContent = isTaskBusy ? "当前任务完成后自动按序执行，也可点「立即插话」改方向" : "已暂停自动发送，可确认后继续";
+  titleWrap.append(hint);
+  const actions = document.createElement("div");
+  actions.className = "composer-queue-actions";
+  if (!isTaskBusy) {
+    const runNextBtn = document.createElement("button");
+    runNextBtn.type = "button";
+    runNextBtn.className = "composer-queue-action";
+    runNextBtn.textContent = "发送下一条";
+    runNextBtn.addEventListener("click", () => { void dispatchNextQueuedFollowup(); });
+    actions.append(runNextBtn);
+  }
+  const clearBtn = document.createElement("button");
+  clearBtn.type = "button";
+  clearBtn.className = "composer-queue-action is-muted";
+  clearBtn.textContent = "清空";
+  clearBtn.addEventListener("click", () => clearFollowupQueue());
+  actions.append(clearBtn);
+  head.append(titleWrap, actions);
+
+  const list = document.createElement("div");
+  list.className = "composer-queue-list";
+  queuedFollowups.forEach((item, index) => {
+    const row = document.createElement("div");
+    row.className = "composer-queue-item";
+    const idx = document.createElement("span");
+    idx.className = "composer-queue-index";
+    idx.textContent = String(index + 1);
+    const text = document.createElement("span");
+    text.className = "composer-queue-text";
+    text.textContent = item.instruction;
+    text.title = item.instruction;
+    row.append(idx, text);
+    if (item.attachments?.length) {
+      const badge = document.createElement("span");
+      badge.className = "composer-queue-badge";
+      badge.textContent = `${item.attachments.length} 张图`;
+      row.append(badge);
+    }
+    if (isTaskBusy && activeRunId) {
+      const steerBtn = document.createElement("button");
+      steerBtn.type = "button";
+      steerBtn.className = "composer-queue-item-btn is-steer";
+      steerBtn.textContent = "立即插话";
+      steerBtn.title = "在当前步骤结束后的下一轮思考前注入此指示";
+      steerBtn.addEventListener("click", () => { void steerQueuedFollowup(index); });
+      row.append(steerBtn);
+    }
+    const editBtn = document.createElement("button");
+    editBtn.type = "button";
+    editBtn.className = "composer-queue-item-btn";
+    editBtn.textContent = "编辑";
+    editBtn.addEventListener("click", () => {
+      const [picked] = queuedFollowups.splice(index, 1);
+      if (picked) {
+        input.value = picked.instruction;
+        if (picked.attachments?.length) {
+          pendingAttachments = [...picked.attachments];
+          renderComposerAttachments();
+        }
+        syncComposerPrimaryAction();
+        input.focus();
+      }
+      persistFollowupQueue();
+      renderFollowupQueue();
+    });
+    const removeBtn = document.createElement("button");
+    removeBtn.type = "button";
+    removeBtn.className = "composer-queue-item-btn";
+    removeBtn.textContent = "×";
+    removeBtn.setAttribute("aria-label", "移除此待执行任务");
+    removeBtn.addEventListener("click", () => {
+      queuedFollowups.splice(index, 1);
+      persistFollowupQueue();
+      renderFollowupQueue();
+    });
+    row.append(editBtn, removeBtn);
+    list.append(row);
+  });
+  composerQueue.append(head, list);
+}
+
+function enqueueFollowup(instruction, attachments = []) {
+  queuedFollowups.push({
+    id: `queue-${++followupQueueSeq}`,
+    instruction,
+    attachments: [...attachments],
+  });
+  persistFollowupQueue();
+  renderFollowupQueue();
+}
+
+function clearFollowupQueue() {
+  if (!queuedFollowups.length) return;
+  queuedFollowups = [];
+  persistFollowupQueue();
+  renderFollowupQueue();
+}
+
+async function submitTaskInstruction(instruction, sendingAttachments = []) {
   const attachmentPaths = sendingAttachments.map((item) => item.path);
 
   addMessage("user", "你", instruction, sendingAttachments);
@@ -4646,9 +4890,6 @@ form.addEventListener("submit", async (submitEvent) => {
   lastUserInstruction = instruction;
   lastUserAttachments = attachmentPaths;
   beginRecentTask(instruction);
-  input.value = "";
-  pendingAttachments = [];
-  renderComposerAttachments();
   setBusy(true);
   currentAssistantBubble = null;
 
@@ -4671,8 +4912,36 @@ form.addEventListener("submit", async (submitEvent) => {
     input.value = instruction;
     pendingAttachments = sendingAttachments;
     renderComposerAttachments();
+    sendButton.classList.toggle("is-empty", !input.value.trim());
     input.focus();
   }
+}
+
+async function dispatchNextQueuedFollowup() {
+  if (isTaskBusy || !queuedFollowups.length) return;
+  const next = queuedFollowups.shift();
+  persistFollowupQueue();
+  renderFollowupQueue();
+  if (!next) return;
+  await submitTaskInstruction(next.instruction, next.attachments || []);
+}
+
+form.addEventListener("submit", async (submitEvent) => {
+  submitEvent.preventDefault();
+  const instruction = input.value.trim();
+  if (!instruction) return;
+  const sendingAttachments = [...pendingAttachments];
+  input.value = "";
+  pendingAttachments = [];
+  renderComposerAttachments();
+  syncComposerPrimaryAction();
+
+  if (isTaskBusy) {
+    enqueueFollowup(instruction, sendingAttachments);
+    input.focus();
+    return;
+  }
+  await submitTaskInstruction(instruction, sendingAttachments);
 });
 
 pauseButton.addEventListener("click", () => {
@@ -4697,10 +4966,11 @@ cancelButton.addEventListener("click", () => {
 });
 
 newChatButton.addEventListener("click", () => {
-  if (activeRunId) return;
+  if (activeRunId || isTaskBusy) return;
   recoveryRequest++;
   sidebarThreadList.querySelector(".active")?.classList.remove("active");
   threadId = null;
+  restoreFollowupQueue(null);
   updateChatSessionHeader("");
   activeRunId = null;
   currentTask = null;
@@ -6909,7 +7179,7 @@ memoryForm.addEventListener("submit", saveMemoryFromForm);
 sidebarRetryButton.addEventListener("click", () => retryConnectionButton.click());
 
 function requestDirectory(path) {
-  if (sendButton.disabled) return;
+  if (isTaskBusy) return;
   if (window.parent !== window) {
     window.parent.postMessage({ type: "axu-agent.choose-working-directory", path }, window.location.origin);
   } else {
@@ -6936,7 +7206,7 @@ input.addEventListener("keydown", (event) => {
   if (event.isComposing || event.keyCode === 229 || inputComposing || Date.now() - lastCompositionEndAt < 50) return;
   if (event.key === "Enter" && !event.shiftKey) {
     event.preventDefault();
-    if (!sendButton.disabled) form.requestSubmit();
+    if (input.value.trim()) form.requestSubmit();
   }
 });
 
@@ -7669,3 +7939,5 @@ confirmAllowAllButton?.addEventListener("click", () => {
   persistExecutionMode("allow_all");
   allowAllConfirmDialog?.close();
 });
+
+restoreFollowupQueue(threadId);

@@ -1328,6 +1328,27 @@ class AgentContext:
     )
     # 单次运行硬预算覆盖与上下文调试快照；不写入 Checkpointer。
     max_run_tokens: int | None = field(default=None, repr=False, compare=False)
+    # 任务运行中途由用户插话注入的纠偏指令（跨线程安全；不写入 Checkpointer）。
+    steering_messages: list[str] = field(default_factory=list, repr=False, compare=False)
+    steering_lock: Any = field(default_factory=threading.Lock, repr=False, compare=False)
+
+    def enqueue_steering(self, instruction: str) -> bool:
+        """线程安全地登记一条中途插话指令，供下一轮模型思考前注入。"""
+        text = str(instruction or "").strip()
+        if not text:
+            return False
+        with self.steering_lock:
+            self.steering_messages.append(text)
+        return True
+
+    def consume_steering(self) -> list[str]:
+        """原子取出并清空全部待注入的中途插话指令。"""
+        with self.steering_lock:
+            if not self.steering_messages:
+                return []
+            items = list(self.steering_messages)
+            self.steering_messages.clear()
+            return items
     max_run_cost_usd: float | None = field(default=None, repr=False, compare=False)
     max_run_duration_seconds: int | None = field(default=None, repr=False, compare=False)
     approval_wait_ms: int = field(default=0, repr=False, compare=False)

@@ -20,7 +20,7 @@ from agent.context import AgentContext, PlanState, RepairSession
 from agent.tools.risk import TOOL_RISK_LEVELS
 from agent.workspace import workspace_scope
 
-from .events import BaseEvent, ExperienceSuggestion, RunError, RunPaused, RunProgress, RunStart, ToolEnd, ToolError, ToolStart
+from .events import BaseEvent, ExperienceSuggestion, RunError, RunPaused, RunProgress, RunStart, RunSteered, ToolEnd, ToolError, ToolStart
 from .report_verification import has_report_verification_request
 from .runs import RunBusyError, RunManager
 from .storage import ThreadWorkspaceConflict
@@ -62,6 +62,14 @@ class CancelCommand(WSCommand):
 
 class PauseCommand(WSCommand):
     type: Literal["pause"]
+    run_id: Annotated[str, StringConstraints(min_length=1, max_length=256)] | None = None
+
+
+class SteerCommand(WSCommand):
+    """向正在运行的任务中途插话纠偏，在下一轮模型边界注入上下文。"""
+
+    type: Literal["run.steer"]
+    instruction: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=50_000)]
     run_id: Annotated[str, StringConstraints(min_length=1, max_length=256)] | None = None
 
 
@@ -136,6 +144,7 @@ WS_COMMAND_TYPES = {
     "run.resume": ResumeCommand,
     "cancel": CancelCommand,
     "pause": PauseCommand,
+    "run.steer": SteerCommand,
     "approval.respond": ApprovalCommand,
     "plan.adjust": PlanAdjustCommand,
     "plan.approve": PlanApproveCommand,
@@ -339,6 +348,14 @@ async def _handle_ws_command(
         await _handle_ws_cancel(manager=manager, queue=queue, conn_id=conn_id, run_id=command.run_id)
     elif isinstance(command, PauseCommand):
         await _handle_ws_pause(manager=manager, queue=queue, conn_id=conn_id, run_id=command.run_id)
+    elif isinstance(command, SteerCommand):
+        await _handle_ws_steer(
+            manager=manager,
+            queue=queue,
+            conn_id=conn_id,
+            instruction=command.instruction,
+            run_id=command.run_id,
+        )
     elif isinstance(command, ApprovalCommand):
         if not manager.respond_approval(
             command.run_id,
@@ -1226,3 +1243,23 @@ async def _handle_ws_pause(
         note="已请求暂停，正在等待当前调用完成并在安全边界停下。",
     ))
     manager.pause(target.run_id)
+
+
+async def _handle_ws_steer(
+    *,
+    manager: RunManager,
+    queue: asyncio.Queue,
+    conn_id: str,
+    instruction: str,
+    run_id: str | None = None,
+) -> None:
+    """向当前连接上的活跃 run 注入中途插话指令。"""
+    active = manager.active_for(conn_id)
+    target = next((h for h in active if h.run_id == run_id), None) if run_id else (active[-1] if active else None)
+    if target is None:
+        await queue.put(RunError(run_id=run_id or "", message="没有正在运行的任务，无法插话", recoverable=True))
+        return
+    if not manager.steer(target.run_id, instruction):
+        await queue.put(RunError(run_id=target.run_id, message="插话未能登记，任务可能已结束", recoverable=True))
+        return
+    await queue.put(RunSteered(run_id=target.run_id, instruction=instruction))

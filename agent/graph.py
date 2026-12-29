@@ -130,6 +130,7 @@ from .middleware.todos import ObservableTodoListMiddleware
 from .middleware.cancellation import (
     CancellationMiddleware, retry_unless_cancelled, tool_failure_message,
 )
+from .middleware.steering import SteeringMiddleware
 from .middleware.pii import build_pii_middleware
 
 # Agent 可以调用的工具集合。
@@ -436,6 +437,9 @@ def build_agent(
 
         # 位于重试层内侧，确保每次重试前也检查取消。
         CancellationMiddleware(),
+
+        # 中途插话纠偏注入：在模型调用边界安全消费用户通过 run.steer 发来的新指示。
+        SteeringMiddleware(),
 
         # 加入 TodoList 任务管理中间件。
         TODO,

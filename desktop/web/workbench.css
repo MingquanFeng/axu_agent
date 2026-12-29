@@ -200,7 +200,7 @@ main.chat-app { width: min(920px, calc(100% - 36px)); height: calc(100vh - 100px
 .tool-record-meta { flex: 0 0 auto; color: #8b95a4; font: 11px var(--mono); }
 .tool-record-caret { flex: 0 0 auto; color: #8b95a4; font-size: 11px; transition: transform .15s ease; }
 .tool-record-group > details:not([open]) .tool-record-caret { transform: rotate(-90deg); }
-.tool-record-list { display: grid; gap: 4px; padding: 4px 0 4px 12px; border-left: 1px solid #e6eaf1; margin-left: 4px; }
+.tool-record-list { display: grid; gap: 4px; padding: 4px 4px 4px 12px; border-left: 1px solid #e6eaf1; margin-left: 4px; max-height: 240px; overflow-y: auto; overscroll-behavior: contain; }
 .timeline-note { padding: 4px 6px; color: #6c7789; font-size: 12px; line-height: 1.5; }
 .history-tool-item { padding: 5px 10px; border-left: 2px solid #d5dde9; margin: 1px 0; background: #f8fafc; border-radius: 6px; }
 .history-tool-summary { display: flex; align-items: center; gap: 8px; cursor: pointer; list-style: none; padding: 2px 0; }
@@ -1300,21 +1300,170 @@ html[data-theme="dark"] .history-status-badge[data-state="paused"] { color: #f6d
 .context-popover-meta { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 11px; color: var(--muted); }
 
 /* Antigravity / Claude 极净质感输入框与合并权限浮层 */
-.composer-wrap { border-top: 0; background: transparent; padding: 10px clamp(14px, 4vw, 36px) 16px; }
-.composer {
-  border-radius: 22px;
-  border: 1px solid rgba(15, 23, 42, 0.11);
+.composer-wrap { width: 100%; margin: 0; border-top: 0; background: transparent; padding: 10px clamp(16px, 2.5vw, 32px) 16px; }
+.composer-wrap > * { width: min(760px, 100%); margin-left: auto; margin-right: auto; }
+@media (max-width: 700px) {
+  .composer-wrap { width: 100%; padding: var(--sp-2) var(--sp-3) var(--sp-3); }
+}
+.composer-queue {
+  margin-bottom: 8px;
+  padding: 8px 12px;
+  border-radius: 14px;
+  border: 1px solid rgba(15, 23, 42, 0.09);
+  background: #f8fafc;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.composer-queue[hidden] { display: none; }
+.composer-queue-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  color: #475569;
+}
+.composer-queue-title { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: #1e293b; }
+.composer-queue-hint { color: #64748b; font-weight: 400; }
+.composer-queue-actions { display: inline-flex; align-items: center; gap: 6px; }
+.composer-queue-action {
+  border: 0;
+  background: transparent;
+  color: #2b5fe0;
+  font-size: 11.5px;
+  font-weight: 560;
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 6px;
+}
+.composer-queue-action:hover { background: rgba(43, 95, 224, 0.08); }
+.composer-queue-action.is-muted { color: #64748b; }
+.composer-queue-action.is-muted:hover { background: rgba(15, 23, 42, 0.06); color: #0f172a; }
+.composer-queue-list { display: flex; flex-direction: column; gap: 4px; max-height: 120px; overflow-y: auto; }
+.composer-queue-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 9px;
   background: #ffffff;
-  padding: 14px 12px 10px 14px;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03), 0 6px 20px -4px rgba(15, 23, 42, 0.06);
-  transition: border-color .18s ease, box-shadow .18s ease;
+  border: 1px solid rgba(15, 23, 42, 0.06);
+  font-size: 12.5px;
+  color: #1e293b;
+}
+.composer-queue-index {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: #eef3ff;
+  color: #2b5fe0;
+  font-size: 11px;
+  font-weight: 650;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.composer-queue-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.composer-queue-badge {
+  flex: 0 0 auto;
+  font-size: 11px;
+  color: #64748b;
+  background: #f1f5f9;
+  padding: 1px 6px;
+  border-radius: 999px;
+}
+.composer-queue-item-btn {
+  flex: 0 0 auto;
+  border: 0;
+  background: transparent;
+  color: #64748b;
+  font-size: 11.5px;
+  cursor: pointer;
+  padding: 2px 5px;
+  border-radius: 6px;
+}
+.composer-queue-item-btn:hover { background: rgba(15, 23, 42, 0.06); color: #0f172a; }
+.composer-queue-item-btn.is-steer { color: #2b5fe0; font-weight: 560; }
+.composer-queue-item-btn.is-steer:hover { background: rgba(43, 95, 224, 0.10); color: #1d4ed8; }
+html[data-theme="dark"] .composer-queue-item-btn.is-steer { color: #93c5fd; }
+html[data-theme="dark"] .composer-queue-item-btn.is-steer:hover { background: rgba(96, 165, 250, 0.16); color: #bfdbfe; }
+html[data-theme="dark"] .composer-queue { background: #182232; border-color: rgba(148, 163, 184, 0.18); }
+html[data-theme="dark"] .composer-queue-title { color: #e2e8f0; }
+html[data-theme="dark"] .composer-queue-hint { color: #94a3b8; }
+html[data-theme="dark"] .composer-queue-item { background: #1f2b3d; border-color: rgba(148, 163, 184, 0.14); color: #e2e8f0; }
+html[data-theme="dark"] .composer-queue-index { background: rgba(96, 165, 250, 0.18); color: #93c5fd; }
+html[data-theme="dark"] .composer-queue-badge { background: rgba(148, 163, 184, 0.16); color: #cbd5e1; }
+html[data-theme="dark"] .composer-queue-item-btn { color: #94a3b8; }
+html[data-theme="dark"] .composer-queue-item-btn:hover { background: rgba(255, 255, 255, 0.08); color: #f8fafc; }
+.composer {
+  position: relative;
+  overflow: visible;
+  gap: 6px;
+  border-radius: 18px;
+  border: 1px solid rgba(49, 95, 232, 0.14);
+  background: #ffffff;
+  padding: 10px 12px 8px 14px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03), 0 6px 18px -6px rgba(49, 95, 232, 0.08);
+  transition: border-color .22s ease, box-shadow .22s ease;
+}
+/* 阿序主题装饰（方案 A）：极净环绕微光 + 右上角极淡星芒（✦） */
+.composer::after {
+  content: "✦";
+  position: absolute;
+  top: 9px;
+  right: 13px;
+  font-size: 11px;
+  line-height: 1;
+  color: rgba(49, 95, 232, 0.22);
+  pointer-events: none;
+  user-select: none;
+  transition: color .2s ease, transform .25s ease;
 }
 .composer:focus-within {
-  border-color: rgba(15, 23, 42, 0.24);
-  box-shadow: 0 2px 4px rgba(15, 23, 42, 0.04), 0 10px 28px -6px rgba(15, 23, 42, 0.10);
+  border-color: rgba(49, 95, 232, 0.36);
+  box-shadow: 0 0 0 3px rgba(49, 95, 232, 0.09), 0 8px 24px -8px rgba(49, 95, 232, 0.16);
 }
-.composer textarea { padding: 0 4px 6px; font-size: 14px; line-height: 1.6; color: #0f172a; }
-.composer-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 4px; }
+.composer:focus-within::after {
+  color: rgba(49, 95, 232, 0.58);
+  transform: rotate(15deg);
+}
+.composer:has(.send-button.is-busy) {
+  border-color: rgba(99, 102, 241, 0.34);
+  animation: axuRingBreath 2.6s ease-in-out infinite;
+}
+.composer:has(.send-button.is-busy)::after {
+  color: rgba(49, 95, 232, 0.58);
+  transform: rotate(15deg);
+}
+@keyframes axuRingBreath {
+  0%, 100% { box-shadow: 0 0 0 2px rgba(49, 95, 232, 0.07), 0 6px 20px -6px rgba(99, 102, 241, 0.16); }
+  50% { box-shadow: 0 0 0 4px rgba(129, 140, 248, 0.13), 0 8px 26px -6px rgba(49, 95, 232, 0.22); }
+}
+html[data-theme="dark"] .composer {
+  border-color: rgba(154, 180, 255, 0.20);
+  background: #1c2838;
+  box-shadow: 0 2px 10px rgba(2, 6, 23, 0.35);
+}
+html[data-theme="dark"] .composer:focus-within {
+  border-color: rgba(154, 180, 255, 0.48);
+  box-shadow: 0 0 0 3px rgba(154, 180, 255, 0.14), 0 10px 26px -8px rgba(2, 6, 23, 0.50);
+}
+html[data-theme="dark"] .composer::after { color: rgba(154, 180, 255, 0.30); }
+html[data-theme="dark"] .composer:focus-within::after,
+html[data-theme="dark"] .composer:has(.send-button.is-busy)::after { color: rgba(154, 180, 255, 0.72); }
+@media (prefers-reduced-motion: reduce) {
+  .composer, .composer::after { transition: none; animation: none !important; }
+}
+.composer textarea { min-height: 24px; max-height: 160px; padding: 2px 22px 0 4px; font-size: 13.5px; line-height: 1.55; color: #0f172a; background: transparent; }
+.composer-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 0; }
 .composer-toolbar-left { display: flex; align-items: center; gap: 2px; min-width: 0; }
 .composer-icon-btn {
   width: 30px; height: 30px; border: 0; border-radius: 10px;
@@ -1362,6 +1511,7 @@ html[data-theme="dark"] .history-status-badge[data-state="paused"] { color: #f6d
 .context-ring-svg { width: 17px; height: 17px; }
 .context-ring-track, .context-ring-fill { stroke-width: 2.2; }
 .context-usage-popover { border-radius: 16px; border-color: rgba(15, 23, 42, 0.10); box-shadow: 0 4px 12px rgba(15, 23, 42, 0.06), 0 16px 36px -8px rgba(15, 23, 42, 0.14); }
+.cancel-inline { width: 30px; min-width: 30px; height: 30px; border-radius: 999px; }
 .send-button {
   width: 30px; min-width: 30px; height: 30px; border-radius: 999px;
   background: #2b5fe0; color: #ffffff;

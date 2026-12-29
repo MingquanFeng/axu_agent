@@ -34,8 +34,8 @@ from .isolated_copy import EXCLUDED_DIR_NAMES, ISOLATED_ENV_DIRNAME
 # - 早期 P0 较小任务单轮均值约 25 万 Token，而从零全栈开发因多轮工具调用累计重传上下文，
 #   往往在 s4/s5 自然超过 60 万 Token；
 # - 提高默认任务级预算初值与续期增量，同时保留模型/工具调用上限、时长上限与 3 轮修复熔断。
-DEFAULT_TASK_MODEL_CALLS = 60
-DEFAULT_TASK_TOOL_CALLS = 100
+DEFAULT_TASK_MODEL_CALLS = 120
+DEFAULT_TASK_TOOL_CALLS = 240
 DEFAULT_TASK_TOKENS = 4_000_000
 DEFAULT_TASK_DURATION_SECONDS = 5400
 

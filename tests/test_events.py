@@ -67,6 +67,7 @@ def test_all_event_types_registered():
         "approval.request",
         "approval.expired",
         "run.progress",
+        "run.steered",
         "run.end",
         "run.cancelled",
         "run.paused",

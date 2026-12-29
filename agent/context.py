@@ -1315,6 +1315,7 @@ class AgentContext:
     max_consecutive_tool_failures: int = field(default=5, repr=False, compare=False)
     max_same_tool_failures: int = field(default=3, repr=False, compare=False)
     succeeded_tool_signatures: dict[str, int] = field(default_factory=dict, repr=False, compare=False)
+    edit_miss_counts: dict[str, int] = field(default_factory=dict, repr=False, compare=False)
     loop_guard_hits: int = field(default=0, repr=False, compare=False)
     force_final_answer: bool = field(default=False, repr=False, compare=False)
     consecutive_schema_errors: int = field(default=0, repr=False, compare=False)

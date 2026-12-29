@@ -188,16 +188,16 @@ CONTEXT_EDITING = ContextEditingMiddleware(
     # edits 接收上下文编辑策略列表。
     edits=[
         ClearToolUsesEdit(
-            # 依据 P9 v4(14k/5/6交付) 与 v5(9k/input -14.2% 但 3/6 超时) 对比折中：
-            # 达到 12k 时清理较早的只读工具结果，保留最近 1 条供编辑（keep=2 在长文档下会触发整段历史压缩丢掉清单）。
-            trigger=12_000,
-            keep=1,
+            # 适配 256K 上下文窗口：系统提示词与工具定义本身已占 ~10k tokens，
+            # 旧值 12k/keep=1 会刚读完 2~3 个文件就擦除历史 read_file 结果，诱发反复重读死循环。
+            trigger=120_000,
+            keep=8,
             exclude_tools=CONTEXT_CLEAR_EXCLUDED_TOOLS,
             clear_tool_inputs=False,
         ),
         _OversizedLatestToolEdit(
-            # 仅当单条最新只读结果本身超过 60k 字符且总上下文超过 20k 时才兜底清理。
-            trigger=20_000,
+            # 仅当单条最新只读结果本身超过 60k 字符且总上下文超过 160k 时才兜底清理。
+            trigger=160_000,
             keep=0,
             exclude_tools=CONTEXT_CLEAR_EXCLUDED_TOOLS,
             clear_tool_inputs=False,

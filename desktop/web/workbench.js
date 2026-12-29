@@ -6976,7 +6976,7 @@ async function loadAgentSettings() {
     const resp = await serviceFetch("/settings/runtime");
     if (!resp.ok) throw await apiError(resp, "读取配置失败");
     const data = await resp.json();
-    $("#cfgMaxModelCalls").value = data.max_model_calls ?? 60;
+    $("#cfgMaxModelCalls").value = data.max_model_calls ?? 120;
     $("#cfgMaxRunTokens").value = data.max_run_tokens ?? 0;
     $("#cfgMaxRunCostUsd").value = data.max_run_cost_usd ?? 0;
     $("#cfgMaxRunDuration").value = data.max_run_duration_seconds ?? 0;

@@ -343,6 +343,29 @@ def _preview(result: Any) -> str:
 # 3. 事件桥接中间件
 # ============================================================
 
+# 本地只读探测工具：允许更高重复次数且仅温和提示，不触发 force_final_answer 误杀整轮开发任务。
+_LOCAL_READ_REPEAT_TOOLS = frozenset({
+    "read_file",
+    "list_files",
+    "search_files",
+    "search_text",
+    "batch_search_text",
+    "directory_tree",
+    "code_outline",
+    "file_info",
+    "inspect_project_entries",
+})
+
+_FILE_MUTATION_TOOLS = frozenset({
+    "edit_file",
+    "edit_files",
+    "write_file",
+    "append_file",
+    "delete_file",
+    "restore_file_backup",
+})
+
+
 class EventBridgeMiddleware(AgentMiddleware):
     """用 `custom` 流模式把工具执行过程发成事件。
 
@@ -412,7 +435,15 @@ class EventBridgeMiddleware(AgentMiddleware):
                     msg = "通知已使用相同内容推送成功，请勿重复调用，请直接向用户汇总最终结果并结束任务。"
                     self._emit({"type": "tool.error", "name": name, "call_id": call_id, "message": msg})
                     return ToolMessage(content=msg, name=name, tool_call_id=call_id, status="error")
-                if prev_ok >= 2:
+                if name in _LOCAL_READ_REPEAT_TOOLS:
+                    if prev_ok >= 3:
+                        msg = (
+                            f"工具 `{name}` 已使用相同参数读取过 {prev_ok} 次且文件未变化，请勿重复读取；"
+                            "请直接基于已获取的内容推进下一步（如开始修改代码或执行验证）。"
+                        )
+                        self._emit({"type": "tool.error", "name": name, "call_id": call_id, "message": msg})
+                        return ToolMessage(content=msg, name=name, tool_call_id=call_id, status="error")
+                elif prev_ok >= 2:
                     ctx.loop_guard_hits = getattr(ctx, "loop_guard_hits", 0) + 1
                     if ctx.loop_guard_hits >= 2:
                         ctx.force_final_answer = True
@@ -476,9 +507,18 @@ class EventBridgeMiddleware(AgentMiddleware):
                     return ToolMessage(content=block_msg, name=name, tool_call_id=call_id, status="error")
 
         try:
+            preview_started = time.perf_counter()
             event_args, preview_error = self._prepare_preview(ctx, name, call_id, args)
             if preview_error:
+                preview_error = self._augment_edit_miss_guidance(ctx, name, args, preview_error)
                 self._record_plan_receipt(ctx, name, ok=False, message=preview_error)
+                self._record_tool_failure(ctx, name)
+                self._record_preview_call_failure(
+                    ctx,
+                    call_id=call_id,
+                    name=name,
+                    duration_ms=int((time.perf_counter() - preview_started) * 1000),
+                )
                 self._emit({"type": "tool.error", "name": name, "call_id": call_id, "message": preview_error})
                 return ToolMessage(content=preview_error, name=name, tool_call_id=call_id, status="error")
 
@@ -648,6 +688,10 @@ class EventBridgeMiddleware(AgentMiddleware):
                 elif name == "start_local_preview":
                     for k in [k for k in sig_map if k.startswith("stop_local_preview:")]:
                         sig_map.pop(k, None)
+                elif name in _FILE_MUTATION_TOOLS:
+                    # 文件被修改后清理只读探测计数，避免改后复查文件被防重复误杀。
+                    for k in [k for k in sig_map if k.split(":", 1)[0] in _LOCAL_READ_REPEAT_TOOLS]:
+                        sig_map.pop(k, None)
                 tool_sig = f"{name}:{json.dumps(args or {}, ensure_ascii=False, sort_keys=True, default=str)}"
                 sig_map[tool_sig] = sig_map.get(tool_sig, 0) + 1
         if ctx is not None:
@@ -685,6 +729,8 @@ class EventBridgeMiddleware(AgentMiddleware):
                 ctx.pending_verify_after_edit = False
                 ctx.verify_gate_reminded = False
         self._record_plan_receipt(ctx, name, ok=cmd_ok, args=args)
+        if cmd_ok and name in {"edit_file", "edit_files", "write_file"}:
+            self._clear_edit_miss_counts(ctx, name, args)
         if modified_by_user:
             # 审批改参生效后显式回传给模型，避免模型继续按旧参数描述结果。
             note = (
@@ -711,6 +757,85 @@ class EventBridgeMiddleware(AgentMiddleware):
             **_repair_payload(session),
         })
         return result
+
+    @staticmethod
+    def _extract_edit_targets(name: str, args: dict[str, Any] | None, preview_error: str = "") -> list[str]:
+        targets: list[str] = []
+        if isinstance(args, dict):
+            if name in {"edit_file", "write_file"} and isinstance(args.get("path"), str) and args["path"].strip():
+                targets.append(args["path"].strip())
+            elif name == "edit_files" and isinstance(args.get("edits"), list):
+                for item in args["edits"]:
+                    if isinstance(item, dict) and isinstance(item.get("path"), str) and item["path"].strip():
+                        targets.append(item["path"].strip())
+        if not targets and preview_error:
+            match = re.search(r"\(([^()]+)\)：文件中找不到 old_text", preview_error)
+            if match:
+                targets.append(match.group(1).strip())
+        return targets
+
+    @classmethod
+    def _augment_edit_miss_guidance(
+        cls,
+        ctx: object | None,
+        name: str,
+        args: dict[str, Any] | None,
+        preview_error: str,
+    ) -> str:
+        """同一文件连续多次找不到 old_text 时，引导模型拆小块或改用 write_file，避免长耗时死循环。"""
+        if ctx is None or "文件中找不到 old_text" not in preview_error:
+            return preview_error
+        miss_map = getattr(ctx, "edit_miss_counts", None)
+        if not isinstance(miss_map, dict):
+            return preview_error
+        targets = cls._extract_edit_targets(name, args, preview_error)
+        if not targets:
+            targets = [name or "unknown"]
+        max_hits = 0
+        for target in targets:
+            miss_map[target] = int(miss_map.get(target, 0)) + 1
+            max_hits = max(max_hits, miss_map[target])
+        if max_hits >= 2:
+            return (
+                f"{preview_error}\n"
+                f"[防反复失配提示] 目标文件已连续 {max_hits} 次找不到 old_text，请勿继续大段精确替换；"
+                "请改用更小的局部上下文（3~10 行）分次调用 edit_file，或对该文件直接调用 write_file(overwrite=True) 整体覆写。"
+            )
+        return preview_error
+
+    @classmethod
+    def _clear_edit_miss_counts(cls, ctx: object | None, name: str, args: dict[str, Any] | None) -> None:
+        miss_map = getattr(ctx, "edit_miss_counts", None)
+        if not isinstance(miss_map, dict) or not miss_map:
+            return
+        for target in cls._extract_edit_targets(name, args):
+            miss_map.pop(target, None)
+
+    @staticmethod
+    def _record_preview_call_failure(
+        ctx: object | None,
+        *,
+        call_id: str,
+        name: str,
+        duration_ms: int,
+    ) -> None:
+        """把审批前预览校验失败（如 edit_files 找不到 old_text）同步记入 run_call_records。"""
+        run_id = getattr(ctx, "run_id", "") if ctx is not None else ""
+        on_call_record = getattr(ctx, "on_call_record", None) if ctx is not None else None
+        if not run_id or not callable(on_call_record):
+            return
+        try:
+            on_call_record({
+                "run_id": run_id,
+                "call_id": call_id,
+                "kind": "tool",
+                "name": name,
+                "status": "failed",
+                "duration_ms": max(0, int(duration_ms)),
+                "error_type": "preview_error",
+            })
+        except Exception:
+            pass
 
     @staticmethod
     def _record_tool_failure(ctx: object | None, name: str) -> None:

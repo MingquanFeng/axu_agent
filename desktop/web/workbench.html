@@ -191,6 +191,40 @@
                   <option value="strict">严格审批</option>
                   <option value="allow_all">完全允许</option>
                 </select>
+                <div class="context-usage-anchor" id="contextUsageAnchor">
+                  <button class="context-usage-btn" id="contextUsageButton" type="button" aria-label="上下文窗口占用" aria-expanded="false" title="上下文窗口占用">
+                    <svg class="context-ring-svg" viewBox="0 0 24 24" aria-hidden="true">
+                      <circle class="context-ring-track" cx="12" cy="12" r="8.5"></circle>
+                      <circle class="context-ring-fill" id="contextRingFill" cx="12" cy="12" r="8.5" stroke-dasharray="53.407" stroke-dashoffset="53.407"></circle>
+                    </svg>
+                  </button>
+                  <div class="context-usage-popover hidden" id="contextUsagePopover" role="dialog" aria-label="上下文窗口详情">
+                    <div class="context-popover-title">上下文窗口</div>
+                    <div class="context-popover-summary">
+                      <span class="context-popover-pct" id="contextUsagePct">已用 0%</span>
+                      <span class="context-popover-ratio" id="contextUsageRatio">0 / 128K 个 token</span>
+                    </div>
+                    <div class="context-popover-bar" aria-hidden="true">
+                      <div class="context-bar-seg context-bar-inst" id="contextBarInst" style="width: 0%"></div>
+                      <div class="context-bar-seg context-bar-conv" id="contextBarConv" style="width: 0%"></div>
+                    </div>
+                    <div class="context-popover-rows">
+                      <div class="context-popover-row">
+                        <span class="context-row-label"><i class="context-dot dot-inst"></i>指令和工具</span>
+                        <strong id="contextInstTokens">0</strong>
+                      </div>
+                      <div class="context-popover-row">
+                        <span class="context-row-label"><i class="context-dot dot-conv"></i>对话</span>
+                        <strong id="contextConvTokens">0</strong>
+                      </div>
+                      <div class="context-popover-row">
+                        <span class="context-row-label"><i class="context-dot dot-avail"></i>可用</span>
+                        <strong id="contextAvailTokens">—</strong>
+                      </div>
+                    </div>
+                    <div class="context-popover-meta" id="contextUsageMeta">发送消息后显示实时上下文占用</div>
+                  </div>
+                </div>
                 <button class="pause-inline hidden" id="pauseButton" type="button" aria-label="暂停" title="暂停"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="5" width="3.8" height="14" rx="1.2"/><rect x="13.7" y="5" width="3.8" height="14" rx="1.2"/></svg></button>
                 <button class="cancel-inline hidden" id="cancelButton" type="button" aria-label="取消" title="取消（Esc）"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="6.5" width="11" height="11" rx="2"/></svg></button>
                 <button class="send-button" id="sendButton" type="submit" aria-label="发送任务"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21 3-7.5 18-3.8-7.7L2 9.5 21 3Z"/><path d="M9.7 13.3 21 3"/></svg></button>

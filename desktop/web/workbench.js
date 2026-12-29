@@ -3031,6 +3031,104 @@ function formatCost(cost) {
   return `$${val < 0.01 ? val.toFixed(6) : val.toFixed(4)}`;
 }
 
+function formatCompactTokens(value) {
+  const num = Number(value);
+  if (!Number.isFinite(num) || num < 0) return "—";
+  if (num >= 1_000_000) return `${(num / 1_000_000).toFixed(num >= 10_000_000 ? 0 : 1)}M`;
+  if (num >= 1_000) return `${(num / 1_000).toFixed(num >= 100_000 ? 0 : 1).replace(/\.0$/, "")}K`;
+  return String(Math.round(num));
+}
+
+function updateContextUsageWidget(snapshot = null) {
+  const btn = $("#contextUsageButton");
+  const ring = $("#contextRingFill");
+  const pctEl = $("#contextUsagePct");
+  const ratioEl = $("#contextUsageRatio");
+  const instBar = $("#contextBarInst");
+  const convBar = $("#contextBarConv");
+  const instEl = $("#contextInstTokens");
+  const convEl = $("#contextConvTokens");
+  const availEl = $("#contextAvailTokens");
+  const metaEl = $("#contextUsageMeta");
+  if (!btn || !ring) return;
+
+  const circumference = 2 * Math.PI * 8.5;
+  if (!snapshot || !snapshot.budget_tokens) {
+    ring.setAttribute("stroke-dasharray", circumference.toFixed(3));
+    ring.setAttribute("stroke-dashoffset", circumference.toFixed(3));
+    ring.classList.remove("warn", "danger");
+    btn.title = "上下文窗口占用：0%";
+    if (pctEl) pctEl.textContent = "已用 0%";
+    if (ratioEl) ratioEl.textContent = "0 / — 个 token";
+    if (instBar) instBar.style.width = "0%";
+    if (convBar) convBar.style.width = "0%";
+    if (instEl) instEl.textContent = "0";
+    if (convEl) convEl.textContent = "0";
+    if (availEl) availEl.textContent = "—";
+    if (metaEl) metaEl.textContent = "发送消息后显示实时上下文占用";
+    return;
+  }
+
+  const budget = Math.max(1, Number(snapshot.budget_tokens) || 1);
+  const inst = Math.max(0, Number(snapshot.instructions_and_tools_tokens ?? ((snapshot.system_tokens_approx || 0) + (snapshot.tool_tokens_approx || 0))) || 0);
+  const rawUsed = Number(snapshot.used_tokens ?? snapshot.last_input_tokens ?? ((snapshot.estimated_input_tokens || 0) + (snapshot.tool_tokens_approx || 0))) || 0;
+  const used = Math.max(0, rawUsed);
+  const clampedInst = Math.min(inst, used);
+  const conv = Math.max(0, Number(snapshot.conversation_tokens ?? (used - clampedInst)) || 0);
+  const avail = Math.max(0, Number(snapshot.available_tokens ?? (budget - used)) || 0);
+  const pct = Math.min(100, Math.round((used / budget) * 100));
+  const instPct = Math.min(100, (clampedInst / budget) * 100);
+  const convPct = Math.min(100 - instPct, (conv / budget) * 100);
+
+  ring.setAttribute("stroke-dasharray", circumference.toFixed(3));
+  ring.setAttribute("stroke-dashoffset", (circumference * (1 - pct / 100)).toFixed(3));
+  ring.classList.toggle("warn", pct >= 75 && pct < 90);
+  ring.classList.toggle("danger", pct >= 90);
+  btn.title = `上下文窗口：已用 ${pct}%（${formatCompactTokens(used)} / ${formatCompactTokens(budget)} token）`;
+  if (pctEl) pctEl.textContent = `已用 ${pct}%`;
+  if (ratioEl) ratioEl.textContent = `${formatCompactTokens(used)} / ${formatCompactTokens(budget)} 个 token`;
+  if (instBar) instBar.style.width = `${instPct.toFixed(1)}%`;
+  if (convBar) convBar.style.width = `${convPct.toFixed(1)}%`;
+  if (instEl) instEl.textContent = formatCompactTokens(clampedInst);
+  if (convEl) convEl.textContent = formatCompactTokens(conv);
+  if (availEl) availEl.textContent = formatCompactTokens(avail);
+  if (metaEl) {
+    const bits = [];
+    if (snapshot.tool_count) bits.push(`工具 ${snapshot.tool_count} 个`);
+    if (snapshot.sent_messages_count) bits.push(`消息 ${snapshot.sent_messages_count} 条`);
+    if (snapshot.cached_tokens != null && Number(snapshot.cached_tokens) > 0) {
+      bits.push(`缓存命中 ${formatCompactTokens(snapshot.cached_tokens)}`);
+    }
+    if (snapshot.compacted) bits.push("已自动压缩");
+    metaEl.textContent = bits.length ? bits.join(" · ") : "上下文实时统计";
+  }
+}
+
+(() => {
+  const anchor = $("#contextUsageAnchor");
+  const btn = $("#contextUsageButton");
+  const popover = $("#contextUsagePopover");
+  if (!anchor || !btn || !popover) return;
+  const setOpen = (open) => {
+    popover.classList.toggle("hidden", !open);
+    btn.setAttribute("aria-expanded", open ? "true" : "false");
+  };
+  btn.addEventListener("click", (event) => {
+    event.stopPropagation();
+    setOpen(popover.classList.contains("hidden"));
+  });
+  document.addEventListener("click", (event) => {
+    if (!popover.classList.contains("hidden") && !anchor.contains(event.target)) {
+      setOpen(false);
+    }
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !popover.classList.contains("hidden")) {
+      setOpen(false);
+    }
+  });
+})();
+
 async function refreshUsagePanel(targetRunId = null, targetThreadId = threadId) {
   if (!usageRunTokens) return;
   try {
@@ -3050,6 +3148,7 @@ async function refreshUsagePanel(targetRunId = null, targetThreadId = threadId) 
         const ctxData = await ctxResp.json();
         const cached = ctxData?.context_debug?.cached_tokens;
         usageRunCached.textContent = cached == null ? "—" : String(cached);
+        if (ctxData?.context_debug) updateContextUsageWidget(ctxData.context_debug);
       }
     }
     if (targetThreadId) {
@@ -3960,6 +4059,8 @@ function showEvent(event) {
     demoteAssistantBubbleToTimeline(event.run_id);
     addNotice("检测到源码改动尚未验证或验收未通过，阿序正在自动复查后再输出最终总结。", "info");
     if (typeof updateLiveThinking === "function") updateLiveThinking("正在自动复查验证…");
+  } else if (event.type === "context.usage") {
+    updateContextUsageWidget(event);
   } else if (event.type === "experience.suggestion") {
     if (typeof renderExperienceSuggestionCard === "function") renderExperienceSuggestionCard(event);
   } else if (event.type === "model.text") {
@@ -4514,6 +4615,7 @@ newChatButton.addEventListener("click", () => {
   toolRecordGroups.clear();
   activeStepToolGroups.clear();
   clearLiveThinking();
+  updateContextUsageWidget(null);
   inlineTodoCards.clear();
   renderExecutionTodos([], 0);
   closePendingApprovals();

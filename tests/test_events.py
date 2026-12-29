@@ -74,6 +74,7 @@ def test_all_event_types_registered():
         "plan.updated",
         "model.fallback",
         "model.gate_retry",
+        "context.usage",
         "experience.suggestion",
     }
     for name, cls in EVENT_CLASSES.items():
@@ -321,6 +322,32 @@ def test_probe_commands_excluded_from_verification_and_preview_restart_not_block
     for k in [k for k in ctx.succeeded_tool_signatures if k.startswith("start_local_preview:")]:
         ctx.succeeded_tool_signatures.pop(k, None)
     assert ctx.succeeded_tool_signatures.get("start_local_preview:{\"cwd\": \"backend\"}", 0) == 0
+
+
+def test_context_usage_event_normalizes_for_ui_ring():
+    """context.usage 自定义事件应正确归一化为 ContextUsage，供前端圆环与详情卡片展示。"""
+    from runtime.events import ContextUsage
+
+    n = StreamNormalizer(run_id="run-ctx")
+    events = n.normalize("custom", {
+        "type": "context.usage",
+        "used_tokens": 35600,
+        "budget_tokens": 128000,
+        "instructions_and_tools_tokens": 8200,
+        "conversation_tokens": 27400,
+        "available_tokens": 92400,
+        "compacted": False,
+        "cached_tokens": 12000,
+        "tool_count": 24,
+        "sent_messages_count": 12,
+    })
+    assert len(events) == 1
+    assert isinstance(events[0], ContextUsage)
+    assert events[0].used_tokens == 35600
+    assert events[0].budget_tokens == 128000
+    assert events[0].instructions_and_tools_tokens == 8200
+    assert events[0].conversation_tokens == 27400
+    assert events[0].available_tokens == 92400
 
 
 # ---------- 端到端：真跑一遍 agent ----------

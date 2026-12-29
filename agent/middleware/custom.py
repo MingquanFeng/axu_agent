@@ -870,10 +870,19 @@ class ContextInjectionMiddleware(AgentMiddleware):
             None,
         )
         schema_chars = _tool_schema_chars(available_tools)
+        system_tokens_approx = count_tokens_approximately([system_message])
+        tool_tokens_approx = max(0, schema_chars // 3)
+        estimated_input_tokens = count_tokens_approximately([system_message, *sent_messages])
+        instructions_and_tools_tokens = system_tokens_approx + tool_tokens_approx
+        conversation_tokens = max(0, estimated_input_tokens - system_tokens_approx)
+        budget_tokens = int(getattr(RUNTIME, "context_input_budget", CONTEXT_INPUT_BUDGET))
         metrics_snap = ctx.metrics.snapshot()
         ctx.context_debug = {
             "system_chars": len(system_message.text or ""),
-            "system_tokens_approx": count_tokens_approximately([system_message]),
+            "system_tokens_approx": system_tokens_approx,
+            "tool_tokens_approx": tool_tokens_approx,
+            "instructions_and_tools_tokens": instructions_and_tools_tokens,
+            "conversation_tokens": conversation_tokens,
             "dynamic_hint_chars": len(hint_text),
             "skill_injected": bool(skill_part),
             "skill_chars": len(skill_part),
@@ -888,8 +897,8 @@ class ContextInjectionMiddleware(AgentMiddleware):
             "sent_messages_count": len(sent_messages),
             "compacted": summary_msg is not None,
             "compacted_summary_chars": len(str(summary_msg.content)) if summary_msg is not None else 0,
-            "estimated_input_tokens": count_tokens_approximately([system_message, *sent_messages]),
-            "budget_tokens": int(getattr(RUNTIME, "context_input_budget", CONTEXT_INPUT_BUDGET)),
+            "estimated_input_tokens": estimated_input_tokens,
+            "budget_tokens": budget_tokens,
             "available_tools_count": len(available_tools),
             "tool_count": len(available_tools),
             "tool_schema_chars": schema_chars,
@@ -1021,6 +1030,38 @@ class TimingMiddleware(AgentMiddleware):
         ctx.metrics.record_model(usage, duration_ms)
         if isinstance(ctx.context_debug, dict):
             ctx.context_debug["cached_tokens"] = ctx.metrics.snapshot().get("cached_tokens")
+            budget_tokens = int(ctx.context_debug.get("budget_tokens") or getattr(RUNTIME, "context_input_budget", CONTEXT_INPUT_BUDGET))
+            inst_tools = int(ctx.context_debug.get("instructions_and_tools_tokens") or 0)
+            est_total = int(ctx.context_debug.get("estimated_input_tokens") or 0) + int(ctx.context_debug.get("tool_tokens_approx") or 0)
+            actual_in = usage.get("input_tokens")
+            used_tokens = int(actual_in) if isinstance(actual_in, int) and actual_in > 0 else est_total
+            if inst_tools > used_tokens:
+                inst_tools = used_tokens
+            conv_tokens = max(0, used_tokens - inst_tools)
+            avail_tokens = max(0, budget_tokens - used_tokens)
+            ctx.context_debug["last_input_tokens"] = used_tokens
+            ctx.context_debug["instructions_and_tools_tokens"] = inst_tools
+            ctx.context_debug["conversation_tokens"] = conv_tokens
+            ctx.context_debug["available_tokens"] = avail_tokens
+            try:
+                from langgraph.config import get_stream_writer
+
+                writer = get_stream_writer()
+                if callable(writer):
+                    writer({
+                        "type": "context.usage",
+                        "used_tokens": used_tokens,
+                        "budget_tokens": budget_tokens,
+                        "instructions_and_tools_tokens": inst_tools,
+                        "conversation_tokens": conv_tokens,
+                        "available_tokens": avail_tokens,
+                        "compacted": bool(ctx.context_debug.get("compacted")),
+                        "cached_tokens": usage.get("cached_tokens"),
+                        "tool_count": int(ctx.context_debug.get("tool_count") or 0),
+                        "sent_messages_count": int(ctx.context_debug.get("sent_messages_count") or 0),
+                    })
+            except Exception:
+                pass
         self._save_call(ctx, {"call_id": call_id, "kind": "model", "name": "",
                               "status": "succeeded", "duration_ms": duration_ms,
                               "input_tokens": usage["input_tokens"],

@@ -316,6 +316,21 @@ class ModelGateRetry(BaseEvent):
     reason: str = ""
 
 
+class ContextUsage(BaseEvent):
+    """单次模型调用后的上下文窗口占用快照（供输入栏圆环与悬浮面板实时展示）。"""
+
+    type: Literal["context.usage"] = "context.usage"
+    used_tokens: int = 0
+    budget_tokens: int = 0
+    instructions_and_tools_tokens: int = 0
+    conversation_tokens: int = 0
+    available_tokens: int = 0
+    compacted: bool = False
+    cached_tokens: int | None = None
+    tool_count: int = 0
+    sent_messages_count: int = 0
+
+
 class ExperienceSuggestion(BaseEvent):
     """Phase 9.3：复杂任务成功后生成的经验草稿建议，须用户确认后才保存。"""
 
@@ -360,6 +375,7 @@ EVENT_CLASSES: dict[str, type[BaseEvent]] = {
     "plan.updated": PlanUpdated,
     "model.fallback": ModelFallback,
     "model.gate_retry": ModelGateRetry,
+    "context.usage": ContextUsage,
     "experience.suggestion": ExperienceSuggestion,
 }
 

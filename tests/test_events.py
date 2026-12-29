@@ -73,6 +73,7 @@ def test_all_event_types_registered():
         "run.error",
         "plan.updated",
         "model.fallback",
+        "model.gate_retry",
         "experience.suggestion",
     }
     for name, cls in EVENT_CLASSES.items():

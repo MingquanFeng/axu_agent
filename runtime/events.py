@@ -309,6 +309,13 @@ class ModelFallback(BaseEvent):
     duration_ms: int | None = None
 
 
+class ModelGateRetry(BaseEvent):
+    """改后验证或验收闸门拦截提前总结并跳回模型复查时发出。"""
+
+    type: Literal["model.gate_retry"] = "model.gate_retry"
+    reason: str = ""
+
+
 class ExperienceSuggestion(BaseEvent):
     """Phase 9.3：复杂任务成功后生成的经验草稿建议，须用户确认后才保存。"""
 
@@ -352,6 +359,7 @@ EVENT_CLASSES: dict[str, type[BaseEvent]] = {
     "run.error": RunError,
     "plan.updated": PlanUpdated,
     "model.fallback": ModelFallback,
+    "model.gate_retry": ModelGateRetry,
     "experience.suggestion": ExperienceSuggestion,
 }
 

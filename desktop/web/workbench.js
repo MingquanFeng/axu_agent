@@ -3889,6 +3889,10 @@ function showEvent(event) {
     if (typeof updateLiveThinking === "function") updateLiveThinking("正在思考…");
   } else if (event.type === "model.fallback") {
     addNotice(`主模型暂时不可用（${event.reason || "异常"}），已自动降级至备用模型 ${event.to_model || ""}。`, "warning");
+  } else if (event.type === "model.gate_retry") {
+    demoteAssistantBubbleToTimeline(event.run_id);
+    addNotice("检测到源码改动尚未验证或验收未通过，阿序正在自动复查后再输出最终总结。", "info");
+    if (typeof updateLiveThinking === "function") updateLiveThinking("正在自动复查验证…");
   } else if (event.type === "experience.suggestion") {
     if (typeof renderExperienceSuggestionCard === "function") renderExperienceSuggestionCard(event);
   } else if (event.type === "model.text") {

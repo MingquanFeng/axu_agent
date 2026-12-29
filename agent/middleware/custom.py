@@ -147,6 +147,14 @@ class TaskGateMiddleware(AgentMiddleware):
                         f"[改后验证闸门] 你刚刚修改了 {files_hint}，但尚未运行并观察到检查通过结果。"
                         "请先调用 `run_command` 运行对应的单元测试或静态检查，确认通过后再总结交付。"
                     )
+                try:
+                    from langgraph.config import get_stream_writer
+
+                    writer = get_stream_writer()
+                    if callable(writer):
+                        writer({"type": "model.gate_retry", "reason": gate_msg})
+                except Exception:
+                    pass
                 return {
                     "messages": [HumanMessage(content=gate_msg)],
                     "jump_to": "model",
@@ -791,6 +799,8 @@ class ContextInjectionMiddleware(AgentMiddleware):
             "\n\n[本轮输出语言]\n除非用户明确要求其他语言，所有可见的进度说明、"
             "Markdown 标题和最终答复都用简体中文；不要先用英文叙述行动。"
             "源码、命令、路径、技术标识符及引用的日志或工具输出保持原文。"
+            "\n若需更新执行清单（write_todos）或调用其他收尾工具，请先完成全部工具调用，"
+            "再在最后一轮单独输出最终总结，不要在输出完整总结的同一轮末尾附带工具调用。"
         )
 
         # system_prompt 只是只读 property，直接赋值已废弃；改用 override 造新 request

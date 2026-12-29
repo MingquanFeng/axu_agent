@@ -403,6 +403,16 @@ try:
         page.select_option("#themeSelect", "dark")
         assert page.evaluate("document.documentElement.dataset.theme") == "dark"
         page.select_option("#themeSelect", "light")
+        assert page.evaluate("document.documentElement.dataset.fontSize") == "auto"
+        page.set_viewport_size({"width": 1440, "height": 900})
+        auto_wide_size = page.evaluate("parseFloat(getComputedStyle(document.body).fontSize)")
+        assert auto_wide_size > 14.5, f"expected wider auto font size on 1440px viewport, got {auto_wide_size}"
+        page.select_option("#fontSizeSelect", "large")
+        assert page.evaluate("document.documentElement.dataset.fontSize") == "large"
+        assert page.evaluate("localStorage.getItem('axu-font-size')") == "large"
+        large_size = page.evaluate("parseFloat(getComputedStyle(document.body).fontSize)")
+        assert large_size > 15.5, f"expected large font size > 15.5px, got {large_size}"
+        page.select_option("#fontSizeSelect", "auto")
         page.locator("#closeSettingsDialog").click()
         # 验证输入栏左下角模型切换菜单按厂商分组展示
         page.locator("#modelSwitchButton").click()

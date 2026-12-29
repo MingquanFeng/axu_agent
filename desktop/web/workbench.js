@@ -84,6 +84,7 @@ const newChatButton = $("#newChatButton");
 const sidebarSettingsButton = $("#sidebarSettingsButton");
 const settingsDialog = $("#settingsDialog");
 const themeSelect = $("#themeSelect");
+const fontSizeSelect = $("#fontSizeSelect");
 const memoryDialog = $("#memoryDialog");
 const memoryScope = $("#memoryScope");
 const memorySearchInput = $("#memorySearchInput");
@@ -577,6 +578,15 @@ function applyTheme(theme) {
   }
 }
 try { applyTheme(localStorage.getItem("axu-theme")); } catch { applyTheme("light"); }
+
+const FONT_SIZE_STORAGE_KEY = "axu-font-size";
+const VALID_FONT_SIZES = new Set(["auto", "small", "standard", "large", "xlarge"]);
+function applyFontSize(size) {
+  const selected = VALID_FONT_SIZES.has(size) ? size : "auto";
+  document.documentElement.dataset.fontSize = selected;
+  if (fontSizeSelect) fontSizeSelect.value = selected;
+}
+try { applyFontSize(localStorage.getItem(FONT_SIZE_STORAGE_KEY)); } catch { applyFontSize("auto"); }
 
 function showInAppModal({ title, message, confirmText = "确认", cancelText = "取消", danger = false, isPrompt = false, defaultValue = "" }) {
   return new Promise((resolve) => {
@@ -5944,6 +5954,10 @@ settingsDialog.querySelectorAll("[data-trigger-click]").forEach((triggerBtn) => 
 themeSelect.addEventListener("change", () => {
   applyTheme(themeSelect.value);
   try { localStorage.setItem("axu-theme", themeSelect.value); } catch { /* 本轮仍保留所选主题。 */ }
+});
+fontSizeSelect?.addEventListener("change", () => {
+  applyFontSize(fontSizeSelect.value);
+  try { localStorage.setItem(FONT_SIZE_STORAGE_KEY, fontSizeSelect.value); } catch { /* 本轮仍保留所选字体大小。 */ }
 });
 
 // 统一用非 top-layer 的 dialog.show() + 独立遮罩，规避 macOS WKWebView 中

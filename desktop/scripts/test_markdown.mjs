@@ -59,3 +59,20 @@ test("单词内部下划线路径与标识符不被解析为斜体或粗体", ()
   assert.ok(plainText.includes("one_report_write"));
   assert.ok(plainText.includes("__init__.py"));
 });
+
+test("加粗与斜体包裹的 URL 以及带中文标点的裸 URL 均渲染为可点击链接", () => {
+  const result = render("访问地址：**http://127.0.0.1:5173**（浏览器可开），后端：http://127.0.0.1:8080，以及 *https://example.com/a*。");
+  const p = result.children[0];
+  const strong = p.children.find((node) => node.tag === "strong");
+  assert.ok(strong);
+  const strongLink = strong.children.find((node) => node.tag === "a");
+  assert.equal(strongLink?.href, "http://127.0.0.1:5173");
+
+  const bareLink = p.children.find((node) => node.tag === "a");
+  assert.equal(bareLink?.href, "http://127.0.0.1:8080");
+
+  const em = p.children.find((node) => node.tag === "em");
+  assert.ok(em);
+  const emLink = em.children.find((node) => node.tag === "a");
+  assert.equal(emLink?.href, "https://example.com/a");
+});

@@ -42,7 +42,7 @@ function createSafeLinkElement(href, label, isCode = false) {
 }
 
 export function appendInlineMarkdown(parent, text) {
-  const pattern = /(\[[^\]\n]+\]\(https?:\/\/[^\s)]+\)|\*\*[^*]+\*\*|(?<![\p{L}\p{N}_])__[^_\n]+__(?![\p{L}\p{N}_]|\.[A-Za-z0-9_])|`[^`]+`|\$[^$\n]+\$|\*[^*\n]+\*|(?<![\p{L}\p{N}_])_[^_\n]+_(?![\p{L}\p{N}_]|\.[A-Za-z0-9_])|https?:\/\/[^\s<>()]+)/gu;
+  const pattern = /(\[[^\]\n]+\]\(https?:\/\/[^\s)]+\)|\*\*[^*]+\*\*|(?<![\p{L}\p{N}_])__[^_\n]+__(?![\p{L}\p{N}_]|\.[A-Za-z0-9_])|`[^`]+`|\$[^$\n]+\$|\*[^*\n]+\*|(?<![\p{L}\p{N}_])_[^_\n]+_(?![\p{L}\p{N}_]|\.[A-Za-z0-9_])|https?:\/\/[^\s<>()，。；：！？（）【】、]+)/gu;
   let offset = 0;
   for (const match of text.matchAll(pattern)) {
     parent.append(document.createTextNode(text.slice(offset, match.index)));
@@ -56,7 +56,10 @@ export function appendInlineMarkdown(parent, text) {
       continue;
     }
     if (token.startsWith("http://") || token.startsWith("https://")) {
-      parent.append(createSafeLinkElement(token, token, false));
+      const cleanUrl = token.replace(/[.,;:!?]+$/, "");
+      const trailing = token.slice(cleanUrl.length);
+      parent.append(createSafeLinkElement(cleanUrl, cleanUrl, false));
+      if (trailing) parent.append(document.createTextNode(trailing));
       offset = match.index + token.length;
       continue;
     }
@@ -73,6 +76,7 @@ export function appendInlineMarkdown(parent, text) {
       token.startsWith("**") || token.startsWith("__") ? 2 : 1,
       token.startsWith("**") || token.startsWith("__") ? -2 : -1,
     );
+    const isStrongOrEm = token.startsWith("**") || token.startsWith("__") || token.startsWith("*") || token.startsWith("_");
     const element = document.createElement(
       token.startsWith("**") || token.startsWith("__")
         ? "strong"
@@ -85,6 +89,8 @@ export function appendInlineMarkdown(parent, text) {
     if (token.startsWith("$")) {
       element.className = "math-inline";
       renderMathInto(element, content, false);
+    } else if (isStrongOrEm && /https?:\/\/|\[[^\]\n]+\]\(|`[^`]+`|\$[^$\n]+\$/i.test(content)) {
+      appendInlineMarkdown(element, content);
     } else {
       element.textContent = content;
     }

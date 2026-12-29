@@ -642,3 +642,54 @@ print(results)
     assert "'network': 'DENIED'" in out
     assert (source_ws / "important.txt").read_text(encoding="utf-8") == "original"
     assert (copy_ws / ".axu-repro" / "local_ok.txt").read_text(encoding="utf-8") == "ok"
+
+
+@pytest.mark.skipif(not sandbox_mod.is_os_sandbox_supported(), reason="需要 macOS sandbox-exec")
+def test_run_command_loopback_allows_localhost_bind_while_blocking_external_network(tmp_path, monkeypatch):
+    """allow_loopback=True 时，OS 沙箱允许测试监听 127.0.0.1 本地端口，但仍阻止访问外网。"""
+    ws = tmp_path / "loopback-demo"
+    ws.mkdir()
+    (ws / "pyproject.toml").write_text('[project]\nname = "lb-demo"\n', encoding="utf-8")
+    (ws / "test_lb.py").write_text(
+        """
+import socket
+import pytest
+
+def test_loopback_bind_and_connect():
+    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(1)
+    port = srv.getsockname()[1]
+    cli = socket.create_connection(("127.0.0.1", port), timeout=2.0)
+    conn, _ = srv.accept()
+    cli.sendall(b"ping")
+    assert conn.recv(4) == b"ping"
+    cli.close()
+    conn.close()
+    srv.close()
+
+def test_external_network_still_denied():
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    s.settimeout(1.0)
+    with pytest.raises(PermissionError):
+        s.connect(("1.1.1.1", 80))
+    s.close()
+""",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(files_mod, "SANDBOX", ws.resolve())
+    preview, err = commands_mod.prepare_command_preview({
+        "argv": [sys.executable, "-m", "pytest", "test_lb.py", "-q"],
+        "cwd": ".",
+        "allow_loopback": True,
+    })
+    assert not err
+    assert preview["allow_network"] is False
+    assert preview["allow_loopback"] is True
+
+    tok = commands_mod._COMMAND_ALLOW_LOOPBACK.set(True)
+    try:
+        status, code, out = commands_mod._run_process(preview["argv"], ws.resolve(), 20, None)
+    finally:
+        commands_mod._COMMAND_ALLOW_LOOPBACK.reset(tok)
+    assert status == "succeeded" and code == 0, out

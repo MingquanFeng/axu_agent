@@ -107,7 +107,9 @@ _PEP508_REQ_RE = re.compile(
 _ENV_SETUP_CATEGORIES = frozenset({"python_env_local", "python_env_setup", "python_dependency", "node_dependency"})
 _NETWORK_COMMAND_CATEGORIES = frozenset({"python_env_setup", "python_dependency", "node_dependency"})
 _NON_VERIFICATION_COMMAND_CATEGORIES = _ENV_SETUP_CATEGORIES | {"repro_script", "env_probe"}
+_LOOPBACK_TEST_CATEGORIES = frozenset({"node_script", "go_check", "rust_check", "workspace_dev_command"})
 _COMMAND_ALLOW_NETWORK: ContextVar[bool] = ContextVar("_command_allow_network", default=False)
+_COMMAND_ALLOW_LOOPBACK: ContextVar[bool] = ContextVar("_command_allow_loopback", default=False)
 
 
 class CommandValidationError(ValueError):
@@ -996,6 +998,7 @@ def prepare_command_preview(
     cwd = args.get("cwd", ".")
     timeout_seconds = args.get("timeout_seconds", DEFAULT_TIMEOUT_SECONDS)
     requested_network = bool(args.get("allow_network", False))
+    requested_loopback = bool(args.get("allow_loopback", False))
     try:
         normalized, resolved_cwd, category = _validate_argv(argv, cwd, timeout_seconds, context=context)
     except CommandValidationError as exc:
@@ -1025,8 +1028,13 @@ def prepare_command_preview(
         if shutil.which(executable, path=environment_path) is None:
             return {"argv": []}, f"当前环境未找到 {executable}，请安装并配置后再运行检查。"
     allow_network = (
-        category in _NETWORK_COMMAND_CATEGORIES
-        or (category == "workspace_dev_command" and (requested_network or head_name in _GENERIC_NETWORK_BINS))
+        requested_network
+        or category in _NETWORK_COMMAND_CATEGORIES
+        or (category == "workspace_dev_command" and head_name in _GENERIC_NETWORK_BINS)
+    )
+    allow_loopback = (
+        (not allow_network)
+        and (requested_loopback or category in _LOOPBACK_TEST_CATEGORIES)
     )
     preview = {
         "argv": [redact_sensitive_text(item) for item in normalized],
@@ -1034,6 +1042,7 @@ def prepare_command_preview(
         "timeout_seconds": timeout_seconds,
         "category": category,
         "allow_network": allow_network,
+        "allow_loopback": allow_loopback,
         "sandbox": (
             "macos_sandbox_exec" if sys.platform == "darwin"
             else ("linux_bwrap" if is_os_sandbox_supported() else "none")
@@ -1266,6 +1275,7 @@ def _run_process(
             workspace=sandbox_ws,
             temp_dir=temp_dir,
             allow_network=_COMMAND_ALLOW_NETWORK.get(),
+            allow_loopback_only=_COMMAND_ALLOW_LOOPBACK.get(),
             deny_write_paths=deny_write_paths,
         )
         if isolated_copy is not None and not sandbox_active:
@@ -1357,6 +1367,7 @@ def _run_audited_command(
     error_prefix: str,
     track_repair: bool = False,
     allow_network: bool = False,
+    allow_loopback: bool = False,
 ) -> tuple[str | None, str | None, int | None, str]:
     """统一登记审计记录、运行子进程、处理取消/OSError 并收敛审计终态。"""
     audit_store = resolve_runtime_store(context)
@@ -1382,6 +1393,7 @@ def _run_audited_command(
         **extra,
     )
     token = _COMMAND_ALLOW_NETWORK.set(allow_network)
+    loopback_token = _COMMAND_ALLOW_LOOPBACK.set(allow_loopback)
     from ..verification import classify_check_outcome, compute_code_and_config_digest
 
     ws_root = files_mod.workspace_root()
@@ -1441,6 +1453,7 @@ def _run_audited_command(
             }
         return message, None, None, ""
     finally:
+        _COMMAND_ALLOW_LOOPBACK.reset(loopback_token)
         _COMMAND_ALLOW_NETWORK.reset(token)
 
     after_digest, _ = compute_code_and_config_digest(ws_root)
@@ -1535,6 +1548,7 @@ def run_command(
     cwd: str = ".",
     timeout_seconds: int = DEFAULT_TIMEOUT_SECONDS,
     allow_network: bool = False,
+    allow_loopback: bool = False,
 ) -> str:
     """在当前项目内运行已批准的环境探测、构建、测试、脚手架或依赖安装命令，不能执行裸 Shell 或高危系统命令。
 
@@ -1544,12 +1558,19 @@ def run_command(
         argv: 参数数组，例如 ["java", "-version"]、["mvn", "test"]、["npm", "install"]、["python", "-m", "pytest", "tests", "-q"] 或 ["go", "test", "./..."]；不要传 shell 字符串。
         cwd: 当前工作目录内的相对目录，默认项目根目录。
         timeout_seconds: 超时秒数，默认 60，常规上限 300（大型测试/构建套件可在开发计划 required_commands 中声明并经审批放宽至最高 1800）。
-        allow_network: 是否允许本次命令访问网络（依赖安装或需要联网拉取依赖的构建工具可设为 True，默认 False）。
+        allow_network: 是否允许本次命令访问外网（依赖安装或需要联网拉取依赖的构建工具可设为 True，默认 False）。
+        allow_loopback: 是否允许本次命令仅访问本机回环地址 127.0.0.1（用于本地 HTTP/API 集成测试，仍阻断外网；Node/Go/Rust/通用开发命令默认已放行回环，Python pytest 如需监听本地端口可设为 True）。
     """
     context = getattr(runtime, "context", None)
     call_id = str(getattr(runtime, "tool_call_id", "") or "")
     preview, error = prepare_command_preview(
-        {"argv": argv, "cwd": cwd, "timeout_seconds": timeout_seconds, "allow_network": allow_network},
+        {
+            "argv": argv,
+            "cwd": cwd,
+            "timeout_seconds": timeout_seconds,
+            "allow_network": allow_network,
+            "allow_loopback": allow_loopback,
+        },
         context=context,
     )
     if error:
@@ -1570,6 +1591,7 @@ def run_command(
         error_prefix="无法启动命令",
         track_repair=not is_non_verification,
         allow_network=bool(preview.get("allow_network", False)),
+        allow_loopback=bool(preview.get("allow_loopback", False)),
     )
     if err_message is not None:
         return err_message

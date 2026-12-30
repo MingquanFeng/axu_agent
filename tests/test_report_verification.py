@@ -189,6 +189,14 @@ def test_csv_report_verification_allows_chart_plus_report(tmp_path):
     assert bad.checks["charts_verified"] is False
 
 
+def test_dev_task_reading_csv_does_not_trigger_strict_single_csv_report(tmp_path):
+    """包含代码修复/pytest 的多文件开发任务即使读取 CSV 生成 report.md，也不应误触发单报告核验。"""
+    instruction = "运行 pytest test_analytics.py 复现失败，修复 analytics.py，新增 report.py 读取 sales.csv 生成 report.md"
+    assert is_csv_report_request(instruction) is False
+    verifier = create_output_verifier(str(tmp_path), instruction)
+    assert not isinstance(verifier, CsvReportVerifier)
+
+
 def test_general_write_verifier_skips_qa_and_enforces_disk_evidence(tmp_path):
     workspace = tmp_path / "gen_ws"
     workspace.mkdir()

@@ -38,6 +38,9 @@ def is_csv_report_request(instruction: str) -> bool:
     """对明确要求分析 CSV 并生成报告的任务启用 CSV 磁盘核验。"""
     if is_markdown_report_request(instruction):
         return False
+    # 多文件代码开发/修复/测试任务顺便读取 CSV 生成 report.md 时，走 GeneralWriteVerifier，避免 one_report_write 误伤。
+    if re.search(r"\b(?:pytest|unittest|vitest|jest)\b|单元测试|修复|\.(?:py|js|ts|tsx|go|rs)\b", instruction, re.I):
+        return False
     return bool(
         re.search(r"(?:\.csv\b|\bcsv\b)", instruction, re.I)
         and re.search(r"报告|总结|分析|report|summary|analysis", instruction, re.I)

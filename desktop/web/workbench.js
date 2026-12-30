@@ -1954,6 +1954,8 @@ function renderHistoryThread(session) {
   return item;
 }
 
+const HISTORY_PAGE_SIZE = 15;
+
 async function loadThreadHistory(reset = false) {
   if (sessionHistoryLoading) return;
   const searchQuery = sessionSearchInput?.value?.trim() || "";
@@ -1970,7 +1972,7 @@ async function loadThreadHistory(reset = false) {
   try {
     const endpoint = searchQuery
       ? historyPath(`/threads/search?q=${encodeURIComponent(searchQuery)}&limit=50`)
-      : historyPath(`/threads?limit=50&offset=${sessionHistoryOffset}`);
+      : historyPath(`/threads?limit=${HISTORY_PAGE_SIZE}&offset=${sessionHistoryOffset}`);
     const response = await serviceFetch(endpoint);
     if (!response.ok) throw await apiError(response, "读取会话列表失败");
     const payload = await response.json();
@@ -2331,7 +2333,7 @@ async function loadRunHistory(reset = false) {
   historyStatus.textContent = historyOffset ? `已加载 ${historyOffset} 条记录，正在读取更多…` : "正在加载运行记录…";
   try {
     const range = historyDateRange(historyDateStart.value, historyDateEnd.value);
-    const params = new URLSearchParams({ limit: "50", offset: String(historyOffset) });
+    const params = new URLSearchParams({ limit: String(HISTORY_PAGE_SIZE), offset: String(historyOffset) });
     if (range.startedAfter !== null) params.set("started_after", String(range.startedAfter));
     if (range.startedBefore !== null) params.set("started_before", String(range.startedBefore));
     const response = await serviceFetch(historyPath(`/runs?${params}`));
@@ -2343,7 +2345,7 @@ async function loadRunHistory(reset = false) {
     }
     for (const run of runs) historyList.append(renderHistoryRun(run));
     historyOffset += runs.length;
-    historyHasMore = runs.length === 50;
+    historyHasMore = runs.length === HISTORY_PAGE_SIZE;
     clearHistoryButton.disabled = historyOffset === 0;
     historyLoadMoreButton.hidden = !historyHasMore;
     if (historyOffset === 0) {
@@ -7072,7 +7074,7 @@ document.addEventListener("keydown", (event) => {
     }
     if (!event.shiftKey && event.key === ",") {
       event.preventDefault();
-      openSettingsAtTab(activeSettingsTab);
+      openSettingsAtTab("general");
       return;
     }
     if (!event.shiftKey && event.key.toLowerCase() === "k") {

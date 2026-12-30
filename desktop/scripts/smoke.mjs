@@ -427,14 +427,15 @@ try:
         page.evaluate("document.querySelector('#messages')?.classList.remove('empty-state')")
         page.keyboard.press("Meta+n")
         assert page.evaluate("document.querySelector('#messages')?.classList.contains('empty-state')"), "Meta+n should trigger new chat"
-        # 验证 ⌘, 打开设置，⌘K 直达历史会话搜索并聚焦输入框
-        page.keyboard.press("Meta+,")
-        page.wait_for_selector("#settingsDialog.axu-modal-open[open]", timeout=2000)
-        page.locator("#closeSettingsDialog").click()
+        # 验证 ⌘K 直达历史会话搜索并聚焦输入框，随后 ⌘, 仍回到「外观与常规」
         page.keyboard.press("Meta+k")
         page.wait_for_selector("#settingsDialog.axu-modal-open[open]", timeout=2000)
         page.wait_for_selector('[data-settings-pane="history"]:not([hidden])', timeout=2000)
         assert page.evaluate("document.activeElement?.id") == "sessionSearchInput", "Meta+k should focus sessionSearchInput"
+        page.locator("#closeSettingsDialog").click()
+        page.keyboard.press("Meta+,")
+        page.wait_for_selector("#settingsDialog.axu-modal-open[open]", timeout=2000)
+        page.wait_for_selector('[data-settings-pane="general"]:not([hidden])', timeout=2000)
         page.locator("#closeSettingsDialog").click()
         # 验证输入栏左下角模型切换菜单按厂商分组展示
         page.locator("#modelSwitchButton").click()

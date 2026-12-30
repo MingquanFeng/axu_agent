@@ -581,10 +581,24 @@ try { applyTheme(localStorage.getItem("axu-theme")); } catch { applyTheme("light
 
 const FONT_SIZE_STORAGE_KEY = "axu-font-size";
 const VALID_FONT_SIZES = new Set(["auto", "small", "standard", "large", "xlarge"]);
+const FONT_SIZE_STEPS = ["small", "standard", "large", "xlarge"];
 function applyFontSize(size) {
   const selected = VALID_FONT_SIZES.has(size) ? size : "auto";
   document.documentElement.dataset.fontSize = selected;
   if (fontSizeSelect) fontSizeSelect.value = selected;
+}
+function persistFontSize(size) {
+  applyFontSize(size);
+  try { localStorage.setItem(FONT_SIZE_STORAGE_KEY, document.documentElement.dataset.fontSize); } catch { /* 本轮仍保留所选字体大小。 */ }
+}
+function stepFontSize(delta) {
+  const cur = document.documentElement.dataset.fontSize || "auto";
+  let idx = FONT_SIZE_STEPS.indexOf(cur);
+  if (idx < 0) {
+    idx = window.innerWidth >= 1680 ? 2 : 1;
+  }
+  const next = FONT_SIZE_STEPS[Math.max(0, Math.min(FONT_SIZE_STEPS.length - 1, idx + delta))];
+  persistFontSize(next);
 }
 try { applyFontSize(localStorage.getItem(FONT_SIZE_STORAGE_KEY)); } catch { applyFontSize("auto"); }
 
@@ -5956,8 +5970,7 @@ themeSelect.addEventListener("change", () => {
   try { localStorage.setItem("axu-theme", themeSelect.value); } catch { /* 本轮仍保留所选主题。 */ }
 });
 fontSizeSelect?.addEventListener("change", () => {
-  applyFontSize(fontSizeSelect.value);
-  try { localStorage.setItem(FONT_SIZE_STORAGE_KEY, fontSizeSelect.value); } catch { /* 本轮仍保留所选字体大小。 */ }
+  persistFontSize(fontSizeSelect.value);
 });
 
 // 统一用非 top-layer 的 dialog.show() + 独立遮罩，规避 macOS WKWebView 中
@@ -7236,6 +7249,29 @@ document.querySelectorAll("[data-tauri-drag-region]").forEach((region) => {
 });
 
 document.addEventListener("keydown", (event) => {
+  if ((event.metaKey || event.ctrlKey) && !event.altKey) {
+    if (!event.shiftKey && event.key.toLowerCase() === "n") {
+      if (document.querySelector("dialog.axu-modal-open[open]")) return;
+      event.preventDefault();
+      newChatButton.click();
+      return;
+    }
+    if (event.key === "=" || event.key === "+") {
+      event.preventDefault();
+      stepFontSize(1);
+      return;
+    }
+    if (event.key === "-" || event.key === "_") {
+      event.preventDefault();
+      stepFontSize(-1);
+      return;
+    }
+    if (event.key === "0") {
+      event.preventDefault();
+      persistFontSize("auto");
+      return;
+    }
+  }
   if (event.key === "Escape" && document.querySelector("main.chat-app").dataset.railOpen === "true") {
     document.querySelector("main.chat-app").dataset.railOpen = "false";
     return;

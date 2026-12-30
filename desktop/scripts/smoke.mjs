@@ -412,8 +412,21 @@ try:
         assert page.evaluate("localStorage.getItem('axu-font-size')") == "large"
         large_size = page.evaluate("parseFloat(getComputedStyle(document.body).fontSize)")
         assert large_size > 15.5, f"expected large font size > 15.5px, got {large_size}"
-        page.select_option("#fontSizeSelect", "auto")
+        settings_label_size = page.evaluate("parseFloat(getComputedStyle(document.querySelector('.settings-row-copy strong')).fontSize)")
+        assert settings_label_size > 14.0, f"expected settings label to scale with large font, got {settings_label_size}"
+        page.keyboard.press("Meta+0")
+        assert page.evaluate("document.documentElement.dataset.fontSize") == "auto"
+        page.keyboard.press("Meta+=")
+        assert page.evaluate("document.documentElement.dataset.fontSize") == "large"
+        page.keyboard.press("Meta+-")
+        assert page.evaluate("document.documentElement.dataset.fontSize") == "standard"
+        page.keyboard.press("Meta+0")
+        assert page.evaluate("document.documentElement.dataset.fontSize") == "auto"
         page.locator("#closeSettingsDialog").click()
+        # 验证 ⌘N 新建会话快捷键可将当前有消息的会话重置回空态
+        page.evaluate("document.querySelector('#messages')?.classList.remove('empty-state')")
+        page.keyboard.press("Meta+n")
+        assert page.evaluate("document.querySelector('#messages')?.classList.contains('empty-state')"), "Meta+n should trigger new chat"
         # 验证输入栏左下角模型切换菜单按厂商分组展示
         page.locator("#modelSwitchButton").click()
         page.wait_for_selector("#modelSwitchMenu:not(.hidden)", timeout=2000)

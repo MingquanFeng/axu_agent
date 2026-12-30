@@ -13,8 +13,31 @@ def test_invalid_source_reference_never_connects(monkeypatch):
     tool = source_module.github_source
     assert "owner/repo" in tool.invoke({"repo_name": "https://github.com/a/b", "ref": "v1", "path": "a.py"})
     assert "tag" in tool.invoke({"repo_name": "a/b", "ref": "../main", "path": "a.py"})
+    assert "tag" in tool.invoke({"repo_name": "a/b", "ref": "feature//foo", "path": "a.py"})
+    assert "tag" in tool.invoke({"repo_name": "a/b", "ref": "feature/./foo", "path": "a.py"})
+    assert "tag" in tool.invoke({"repo_name": "a/b", "ref": "/main", "path": "a.py"})
     assert "path" in tool.invoke({"repo_name": "a/b", "ref": "v1", "path": "../secret"})
     assert "max_lines" in tool.invoke({"repo_name": "a/b", "ref": "v1", "path": "a.py", "max_lines": 121})
+
+
+def test_source_reader_supports_slash_branch_ref(monkeypatch):
+    requested = []
+    real_client = httpx.Client
+
+    def handle(request):
+        requested.append(str(request.url))
+        return httpx.Response(200, text="alpha\nbeta\n")
+
+    monkeypatch.setattr(source_module.httpx, "Client", lambda **kwargs: real_client(
+        transport=httpx.MockTransport(handle), **kwargs,
+    ))
+    result = source_module.github_source.invoke({
+        "repo_name": "owner/repo", "ref": "feature/foo-bar",
+        "path": "src/app.py", "start_line": 1, "max_lines": 2,
+    })
+    assert requested == ["https://raw.githubusercontent.com/owner/repo/feature/foo-bar/src/app.py"]
+    assert "blob/feature/foo-bar/src/app.py#L1" in result
+    assert "1: alpha\n2: beta" in result
 
 
 def test_source_reader_returns_numbered_lines_and_exact_tag_link(monkeypatch):

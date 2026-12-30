@@ -12,8 +12,7 @@ from ..http_abort import build_cancellable_http_client
 
 
 _REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\Z")
-# shortcut: 暂不支持带斜杠的分支名；出现真实分支核对任务时再解析 ref 与路径边界。
-_REF = re.compile(r"[A-Za-z0-9_.-]{1,80}\Z")
+_REF = re.compile(r"[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*\Z")
 _PATH = re.compile(r"[A-Za-z0-9_.\-/]{1,240}\Z")
 _MAX_BYTES = 256_000
 _MAX_OUTPUT = 16_000
@@ -25,15 +24,20 @@ def github_source(repo_name: str, ref: str, path: str, start_line: int = 1, max_
 
     Args:
         repo_name: 公开仓库名，格式为 owner/repo。
-        ref: 精确 tag 或 commit，不接受分支斜杠；例如 v1.30.0。
+        ref: 精确 tag、commit 或分支名（支持带斜杠分支名，如 feature/foo）；例如 v1.30.0。
         path: 仓库内源码文件路径，例如 src/mcp/client/session.py。
         start_line: 从第几行开始读取，最小为 1。
         max_lines: 最多返回多少行，范围为 1 到 120。
     """
     if not _REPO.fullmatch(repo_name) or ".." in repo_name:
         return "仓库名须为公开 GitHub 仓库的 owner/repo 格式。"
-    if not _REF.fullmatch(ref) or ref in {".", ".."} or ".." in ref:
-        return "ref 须为不含斜杠的 tag 或 commit。"
+    if (
+        len(ref) > 120
+        or not _REF.fullmatch(ref)
+        or ".." in ref
+        or any(part in {"", ".", ".."} for part in ref.split("/"))
+    ):
+        return "ref 须为合法的 tag、commit 或不含越界段的分支名。"
     if not _PATH.fullmatch(path) or any(part in {"", ".", ".."} for part in path.split("/")):
         return "path 须为仓库内的普通源码文件路径。"
     if not 1 <= start_line <= 20_000 or not 1 <= max_lines <= 120:

@@ -309,3 +309,40 @@ def test_general_write_verifier_allows_write_then_delete_temp_file(tmp_path) -> 
     assert res.checks["targets_verified"] is True
     assert res.path == str(keep)
 
+
+def test_general_write_verifier_ignores_soft_failed_write_to_directory(tmp_path) -> None:
+    """write_file 误传目录路径并收到软错误提示时，不应误判后续成功的多文件交付为失败。"""
+    workspace = tmp_path / "dir_mistake_ws"
+    workspace.mkdir()
+    pkg_dir = workspace / "ledger"
+    pkg_dir.mkdir()
+    cli_py = workspace / "cli.py"
+    cli_py.write_text("print('ok')\n", encoding="utf-8")
+
+    verifier = GeneralWriteVerifier(str(workspace), "实现命令行工具")
+    verifier.observe(ToolStart(run_id="r1", name="write_file", call_id="bad-dir", args={"path": "ledger", "content": "#!/usr/bin/env python3"}))
+    verifier.observe(ToolEnd(run_id="r1", name="write_file", call_id="bad-dir", ok=True, result_preview="ledger 是目录，不是文件。"))
+    _observe(verifier, "write_file", "cli.py", "good-cli")
+
+    res = verifier.verify()
+    assert res is not None
+    assert res.status == "passed"
+    assert res.path == str(cli_py)
+
+
+def test_general_write_verifier_reports_failed_target_path(tmp_path) -> None:
+    """真正有文件丢失时，ReportVerification.path 应指向缺失目标而不是最后一个成功文件。"""
+    workspace = tmp_path / "failed_path_ws"
+    workspace.mkdir()
+    good = workspace / "models.py"
+    good.write_text("class Item: pass\n", encoding="utf-8")
+
+    verifier = GeneralWriteVerifier(str(workspace), "写入文件")
+    _observe(verifier, "write_file", "missing.py", "w-miss")
+    _observe(verifier, "write_file", "models.py", "w-good")
+
+    res = verifier.verify()
+    assert res is not None
+    assert res.status == "failed"
+    assert res.path == str(workspace / "missing.py")
+

@@ -371,6 +371,16 @@ class GeneralWriteVerifier:
         self.attempted_writes = 0
         self.succeeded_ops: list[tuple[str, dict[str, Any]]] = []
 
+    _SOFT_FAILURE_MARKERS = (
+        "是目录，不是文件",
+        "不是普通文件",
+        "出于安全原因，不能",
+        "是运行时自己的数据库",
+        "文件不存在：",
+        "源文件不存在：",
+        "目标不存在：",
+    )
+
     def observe(self, event: ToolStart | ToolEnd) -> None:
         if isinstance(event, ToolStart):
             if TOOL_RISK_LEVELS.get(event.name) == "workspace_write":
@@ -379,6 +389,10 @@ class GeneralWriteVerifier:
             return
         call = self.started.pop(event.call_id, None)
         if call is None or not event.ok:
+            return
+        # 部分文件工具对安全拒绝/误传目录返回中文说明字符串而非抛异常，event.ok 仍为 True。
+        preview = str(getattr(event, "result_preview", "") or "")
+        if any(marker in preview for marker in self._SOFT_FAILURE_MARKERS):
             return
         self.succeeded_ops.append(call)
 
@@ -530,6 +544,7 @@ class GeneralWriteVerifier:
             "targets_verified": False,
         }
         primary_path: Path | None = None
+        failed_path: Path | None = None
         verified_paths: list[str] = []
         if self.succeeded_ops:
             op_targets = [self._op_targets(name, args) for name, args in self.succeeded_ops]
@@ -546,6 +561,8 @@ class GeneralWriteVerifier:
                 ok, file_path = self._verify_op(name, args)
                 if not ok:
                     all_ok = False
+                    if failed_path is None and created:
+                        failed_path = created[0]
                 elif file_path is not None and file_path.is_file():
                     primary_path = file_path
                     resolved_str = str(file_path.resolve())
@@ -559,9 +576,10 @@ class GeneralWriteVerifier:
             message = "文件写入核验未通过：未检测到成功执行的写入操作。"
         else:
             message = "文件写入核验未通过：磁盘目标不存在或内容校验失败。"
+        report_path = primary_path if passed else (failed_path or primary_path)
         return ReportVerification(
             status="passed" if passed else "failed",
-            path=str(primary_path) if primary_path is not None else None,
+            path=str(report_path) if report_path is not None else None,
             paths=verified_paths if passed else [],
             checks=checks,
             message=message,

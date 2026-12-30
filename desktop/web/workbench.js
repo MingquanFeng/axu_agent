@@ -2,6 +2,8 @@ import { renderMarkdown } from "./markdown.js";
 import { normalizeServiceOrigin } from "./shared.js";
 import { createAppearanceController } from "./appearance.js";
 import { openModalDialog, showConfirmDialog, showPromptDialog, switchModalDialog } from "./modals.js";
+import { createSkillsPanel } from "./panel_skills.js";
+import { createMcpPanel } from "./panel_mcp.js";
 import { historyDateRange, historyPreferenceKey, isHistoryRunRecord, parseHistorySelection } from "./history_date_filter.mjs";
 
 const $ = (selector) => document.querySelector(selector);
@@ -5930,382 +5932,56 @@ workspaceRulesForm.addEventListener("submit", async (event) => {
   }
 });
 
-function parseKvLines(text) {
-  const result = {};
-  for (const raw of text.split(/\r?\n/)) {
-    const line = raw.trim();
-    if (!line) continue;
-    const eq = line.indexOf("=");
-    if (eq <= 0) throw new Error(`格式应为 Key=Value：${line}`);
-    result[line.slice(0, eq).trim()] = line.slice(eq + 1).trim();
-  }
-  return result;
-}
-
-function renderSkillsList(items) {
-  skillsList.innerHTML = "";
-  if (!items.length) {
-    skillsList.innerHTML = '<div class="memory-empty">当前没有已发现的 Skill。</div>';
-    return;
-  }
-  const sourceLabels = { builtin: "内置", user: "用户", workspace: "工作区" };
-  for (const item of items) {
-    const card = document.createElement("article");
-    card.className = "memory-item";
-    const head = document.createElement("div");
-    head.className = "memory-item-head";
-    const badge = document.createElement("span");
-    badge.className = "memory-badge";
-    badge.textContent = `${sourceLabels[item.source] || item.source} · ${item.enabled ? "已启用" : "已停用"}`;
-    const metaId = document.createElement("span");
-    metaId.className = "memory-item-time";
-    metaId.textContent = item.id;
-    head.append(badge, metaId);
-
-    const body = document.createElement("p");
-    body.className = "memory-item-content";
-    body.textContent = `${item.name}：${item.description}`;
-
-    const meta = document.createElement("div");
-    meta.className = "memory-item-meta";
-    meta.textContent = item.valid
-      ? `路径：${item.path}${item.triggers && item.triggers.length ? ` · 触发词：${item.triggers.join("、")}` : ""}`
-      : `校验失败：${item.error || "无效 SKILL.md"}`;
-
-    const actions = document.createElement("div");
-    actions.className = "memory-item-actions";
-    const toggleBtn = document.createElement("button");
-    toggleBtn.type = "button";
-    toggleBtn.className = "memory-action";
-    toggleBtn.textContent = item.enabled ? "停用" : "启用";
-    toggleBtn.disabled = !item.valid && !item.enabled;
-    toggleBtn.addEventListener("click", async () => {
-      skillsStatus.textContent = "更新中…";
-      try {
-        const resp = await serviceFetch(`/skills/${encodeURIComponent(item.source)}/${encodeURIComponent(item.id)}`, {
-          method: "PUT",
-          body: { enabled: !item.enabled },
-        });
-        const data = await resp.json();
-        if (!resp.ok) throw new Error(data.detail || "更新 Skill 失败");
-        await loadSkills();
-      } catch (err) {
-        skillsStatus.textContent = err instanceof Error ? err.message : "更新 Skill 失败";
-      }
-    });
-    actions.append(toggleBtn);
-
-    if (item.source !== "builtin") {
-      const delBtn = document.createElement("button");
-      delBtn.type = "button";
-      delBtn.className = "memory-action danger";
-      delBtn.textContent = "删除";
-      delBtn.addEventListener("click", async () => {
-        skillsStatus.textContent = "删除中…";
-        try {
-          const resp = await serviceFetch(`/skills/${encodeURIComponent(item.source)}/${encodeURIComponent(item.id)}`, {
-            method: "DELETE",
-          });
-          const data = await resp.json();
-          if (!resp.ok) throw new Error(data.detail || "删除 Skill 失败");
-          await loadSkills();
-        } catch (err) {
-          skillsStatus.textContent = err instanceof Error ? err.message : "删除 Skill 失败";
-        }
-      });
-      actions.append(delBtn);
-    }
-
-    card.append(head, body, meta, actions);
-    skillsList.append(card);
-  }
-}
-
-async function loadSkills() {
-  skillsStatus.textContent = "加载中…";
-  try {
-    const resp = await serviceFetch("/skills");
-    const data = await resp.json();
-    if (!resp.ok) throw new Error(data.detail || "加载 Skills 失败");
-    renderSkillsList(Array.isArray(data) ? data : []);
-    skillsStatus.textContent = `共 ${Array.isArray(data) ? data.length : 0} 项`;
-  } catch (err) {
-    skillsStatus.textContent = err instanceof Error ? err.message : "加载 Skills 失败";
-  }
-}
-
-closeSkillsDialogButton?.addEventListener("click", () => skillsDialog?.close());
-installSkillButton.addEventListener("click", () => {
-  skillForm.hidden = true;
-  skillInstallForm.reset();
-  skillInstallForm.hidden = false;
-  skillInstallIdInput.focus();
-});
-cancelInstallSkillButton.addEventListener("click", () => { skillInstallForm.hidden = true; });
-skillInstallForm.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  skillsStatus.textContent = "正在安装外部 Skill…";
-  try {
-    const resp = await serviceFetch("/skills/install", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        source: skillInstallSourceInput.value,
-        id: skillInstallIdInput.value.trim(),
-        url: skillInstallUrlInput.value.trim(),
-      }),
-    });
-    const data = await resp.json().catch(() => ({}));
-    if (!resp.ok) throw new Error(data.detail || "安装失败");
-    skillInstallForm.hidden = true;
-    skillsStatus.textContent = `已安装 ${data.id}（默认停用，需手动启用）`;
-    await loadSkills();
-  } catch (err) {
-    skillsStatus.textContent = err instanceof Error ? err.message : "安装失败";
-  }
-});
-newSkillButton.addEventListener("click", () => {
-  skillInstallForm.hidden = true;
-  skillForm.reset();
-  skillForm.hidden = false;
-  skillIdInput.focus();
-});
-cancelSkillFormButton.addEventListener("click", () => { skillForm.hidden = true; });
-skillForm.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  skillsStatus.textContent = "保存中…";
-  try {
-    const resp = await serviceFetch("/skills", {
-      method: "POST",
-      body: {
-        source: skillSourceInput.value,
-        id: skillIdInput.value.trim(),
-        content: skillContentInput.value,
-        enabled: skillEnabledInput.checked,
-      },
-    });
-    const data = await resp.json();
-    if (!resp.ok) throw new Error(data.detail || "保存 Skill 失败");
-    skillForm.hidden = true;
-    await loadSkills();
-  } catch (err) {
-    skillsStatus.textContent = err instanceof Error ? err.message : "保存 Skill 失败";
-  }
+const { loadSkills } = createSkillsPanel({
+  elements: {
+    skillsDialog,
+    closeSkillsDialogButton,
+    skillsStatus,
+    skillsList,
+    installSkillButton,
+    skillInstallForm,
+    skillInstallSourceInput,
+    skillInstallIdInput,
+    skillInstallUrlInput,
+    cancelInstallSkillButton,
+    newSkillButton,
+    skillForm,
+    skillSourceInput,
+    skillIdInput,
+    skillContentInput,
+    skillEnabledInput,
+    cancelSkillFormButton,
+  },
+  serviceFetch,
 });
 
-function syncMcpTransportFields() {
-  const isStdio = mcpTransportInput.value === "stdio";
-  mcpHttpFields.hidden = isStdio;
-  mcpStdioFields.hidden = !isStdio;
-}
-mcpTransportInput.addEventListener("change", syncMcpTransportFields);
-
-function renderMcpList(items) {
-  mcpList.innerHTML = "";
-  if (!items.length) {
-    mcpList.innerHTML = '<div class="memory-empty">暂无已配置的 MCP 服务。</div>';
-    return;
-  }
-  for (const item of items) {
-    const card = document.createElement("article");
-    card.className = "memory-item";
-    const head = document.createElement("div");
-    head.className = "memory-item-head";
-    const badge = document.createElement("span");
-    badge.className = "memory-badge";
-    const origin = item.source === "builtin" ? "内置" : "受控配置";
-    badge.textContent = `${origin} · ${item.transport} · ${item.enabled ? "已启用" : "已停用"}`;
-    const title = document.createElement("span");
-    title.className = "memory-item-time";
-    title.textContent = item.name;
-    head.append(badge, title);
-
-    const body = document.createElement("p");
-    body.className = "memory-item-content";
-    body.textContent = item.transport === "streamable_http"
-      ? `URL：${item.url}`
-      : `命令：${item.command} ${(item.args || []).join(" ")}`.trim();
-
-    const meta = document.createElement("div");
-    meta.className = "memory-item-meta";
-    const tools = (item.cached_tools || []).map((t) => t.name).join("、");
-    const probeText = item.last_probe_status === "ok"
-      ? `探测成功（工具：${tools || "无"}）`
-      : item.last_probe_status === "error"
-        ? `探测失败：${item.last_probe_error || "连接异常"}`
-        : "尚未探测工具清单";
-    meta.textContent = probeText;
-
-    const actions = document.createElement("div");
-    actions.className = "memory-item-actions";
-    if (item.source !== "builtin") {
-      const toggleBtn = document.createElement("button");
-      toggleBtn.type = "button";
-      toggleBtn.className = "memory-action";
-      toggleBtn.textContent = item.enabled ? "停用" : "启用";
-      toggleBtn.addEventListener("click", async () => {
-        mcpStatus.textContent = "更新中…";
-        try {
-          const resp = await serviceFetch(`/mcp/servers/${encodeURIComponent(item.name)}`, {
-            method: "PUT",
-            body: { enabled: !item.enabled },
-          });
-          const data = await resp.json();
-          if (!resp.ok) throw new Error(data.detail || "更新 MCP 失败");
-          await loadMcpServers();
-        } catch (err) {
-          mcpStatus.textContent = err instanceof Error ? err.message : "更新 MCP 失败";
-        }
-      });
-
-      const probeBtn = document.createElement("button");
-      probeBtn.type = "button";
-      probeBtn.className = "memory-action";
-      probeBtn.textContent = "探测工具";
-      probeBtn.addEventListener("click", async () => {
-        mcpStatus.textContent = `正在探测 ${item.name}…`;
-        try {
-          const resp = await serviceFetch(`/mcp/servers/${encodeURIComponent(item.name)}/probe`, {
-            method: "POST",
-          });
-          const data = await resp.json();
-          if (!resp.ok) throw new Error(data.detail || "探测失败");
-          await loadMcpServers();
-        } catch (err) {
-          mcpStatus.textContent = err instanceof Error ? err.message : "探测失败";
-        }
-      });
-
-      const delBtn = document.createElement("button");
-      delBtn.type = "button";
-      delBtn.className = "memory-action danger";
-      delBtn.textContent = "删除";
-      delBtn.addEventListener("click", async () => {
-        mcpStatus.textContent = "删除中…";
-        try {
-          const resp = await serviceFetch(`/mcp/servers/${encodeURIComponent(item.name)}`, {
-            method: "DELETE",
-          });
-          const data = await resp.json();
-          if (!resp.ok) throw new Error(data.detail || "删除 MCP 失败");
-          await loadMcpServers();
-        } catch (err) {
-          mcpStatus.textContent = err instanceof Error ? err.message : "删除 MCP 失败";
-        }
-      });
-      actions.append(toggleBtn, probeBtn, delBtn);
-    }
-
-    card.append(head, body, meta, actions);
-    mcpList.append(card);
-  }
-}
-
-async function loadMcpServers() {
-  mcpStatus.textContent = "加载中…";
-  try {
-    const resp = await serviceFetch("/mcp/servers");
-    const data = await resp.json();
-    if (!resp.ok) throw new Error(data.detail || "加载 MCP 服务失败");
-    renderMcpList(Array.isArray(data) ? data : []);
-    mcpStatus.textContent = `共 ${Array.isArray(data) ? data.length : 0} 项`;
-  } catch (err) {
-    mcpStatus.textContent = err instanceof Error ? err.message : "加载 MCP 服务失败";
-  }
-}
-
-async function loadMcpSecrets() {
-  try {
-    const resp = await serviceFetch("/secrets/mcp");
-    const data = await resp.json();
-    if (!resp.ok) return;
-    newMcpSecretButton.disabled = !data.supported;
-    const keys = Array.isArray(data.keys) ? data.keys : [];
-    mcpSecretsList.replaceChildren();
-    if (!data.supported) {
-      mcpSecretsList.textContent = "当前系统不支持 macOS Keychain。";
-      return;
-    }
-    if (!keys.length) {
-      mcpSecretsList.textContent = "当前尚未在 Keychain 登记 MCP 密钥。";
-      return;
-    }
-    const label = document.createElement("span");
-    label.textContent = "已存 Keychain 变量：";
-    mcpSecretsList.append(label);
-    for (const keyName of keys) {
-      const chip = document.createElement("button");
-      chip.type = "button";
-      chip.className = "memory-action danger";
-      chip.style.marginLeft = "6px";
-      chip.textContent = `${keyName} ×`;
-      chip.title = `从 Keychain 删除 ${keyName}`;
-      chip.addEventListener("click", async () => {
-        await serviceFetch(`/secrets/mcp/${encodeURIComponent(keyName)}`, { method: "DELETE" });
-        await loadMcpSecrets();
-      });
-      mcpSecretsList.append(chip);
-    }
-  } catch { /* 忽略 Keychain 列表读取异常，不阻塞服务管理。 */ }
-}
-
-closeMcpDialogButton?.addEventListener("click", () => mcpDialog?.close());
-newMcpSecretButton.addEventListener("click", () => {
-  mcpSecretForm.hidden = !mcpSecretForm.hidden;
-  if (!mcpSecretForm.hidden) {
-    void loadMcpSecrets();
-    mcpSecretNameInput.focus();
-  }
-});
-cancelMcpSecretButton.addEventListener("click", () => { mcpSecretForm.hidden = true; });
-mcpSecretForm.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  mcpStatus.textContent = "正在写入 Keychain…";
-  try {
-    const resp = await serviceFetch("/secrets/mcp", {
-      method: "POST",
-      body: { name: mcpSecretNameInput.value.trim(), value: mcpSecretValueInput.value },
-    });
-    const data = await resp.json();
-    if (!resp.ok) throw new Error(data.detail || "写入 Keychain 失败");
-    mcpSecretValueInput.value = "";
-    mcpSecretNameInput.value = "";
-    mcpStatus.textContent = `已存入 Keychain：\${${data.name}}`;
-    await loadMcpSecrets();
-  } catch (err) {
-    mcpStatus.textContent = err instanceof Error ? err.message : "写入 Keychain 失败";
-  }
-});
-newMcpButton.addEventListener("click", () => {
-  mcpForm.reset();
-  syncMcpTransportFields();
-  mcpForm.hidden = false;
-  mcpNameInput.focus();
-});
-cancelMcpFormButton.addEventListener("click", () => { mcpForm.hidden = true; });
-mcpForm.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  mcpStatus.textContent = "保存中…";
-  try {
-    const transport = mcpTransportInput.value;
-    const body = {
-      name: mcpNameInput.value.trim(),
-      transport,
-      enabled: mcpEnabledInput.checked,
-      url: transport === "streamable_http" ? mcpUrlInput.value.trim() : "",
-      headers: transport === "streamable_http" ? parseKvLines(mcpHeadersInput.value) : {},
-      command: transport === "stdio" ? mcpCommandInput.value.trim() : "",
-      args: transport === "stdio" ? mcpArgsInput.value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean) : [],
-      env: transport === "stdio" ? parseKvLines(mcpEnvInput.value) : {},
-    };
-    const resp = await serviceFetch("/mcp/servers", { method: "POST", body });
-    const data = await resp.json();
-    if (!resp.ok) throw new Error(data.detail || "保存 MCP 服务失败");
-    mcpForm.hidden = true;
-    await loadMcpServers();
-  } catch (err) {
-    mcpStatus.textContent = err instanceof Error ? err.message : "保存 MCP 服务失败";
-  }
+const { syncMcpTransportFields, loadMcpServers, loadMcpSecrets } = createMcpPanel({
+  elements: {
+    mcpDialog,
+    closeMcpDialogButton,
+    mcpStatus,
+    mcpList,
+    mcpSecretsList,
+    newMcpSecretButton,
+    mcpSecretForm,
+    mcpSecretNameInput,
+    mcpSecretValueInput,
+    cancelMcpSecretButton,
+    newMcpButton,
+    mcpForm,
+    mcpNameInput,
+    mcpTransportInput,
+    mcpEnabledInput,
+    mcpHttpFields,
+    mcpStdioFields,
+    mcpUrlInput,
+    mcpHeadersInput,
+    mcpCommandInput,
+    mcpArgsInput,
+    mcpEnvInput,
+    cancelMcpFormButton,
+  },
+  serviceFetch,
 });
 
 let desktopSchedulerEnabled = false;

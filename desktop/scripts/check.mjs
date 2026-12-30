@@ -20,6 +20,8 @@ const jsFiles = [
   "web/shared.js",
   "web/appearance.js",
   "web/modals.js",
+  "web/panel_skills.js",
+  "web/panel_mcp.js",
   "web/markdown.js",
   "web/history_date_filter.mjs",
   "web/workbench.js",

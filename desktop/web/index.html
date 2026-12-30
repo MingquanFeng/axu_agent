@@ -1231,6 +1231,18 @@
       // 重连的确认事件或首次载入事件会清除按钮的忙碌状态。
     }
 
+    document.addEventListener("keydown", (event) => {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || !frameLoaded || frame.hidden) return;
+      const lower = String(event.key || "").toLowerCase();
+      if (["n", ",", "k", "=", "+", "-", "_", "0"].includes(lower)) {
+        event.preventDefault();
+        frame.contentWindow?.postMessage(
+          { type: "axu-agent.shortcut", key: event.key, shiftKey: event.shiftKey },
+          window.location.origin,
+        );
+      }
+    });
+
     function applyShellTheme(theme) {
       document.documentElement.dataset.theme = theme === "dark" ? "dark" : "light";
     }

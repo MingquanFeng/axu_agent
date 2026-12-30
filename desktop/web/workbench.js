@@ -2051,16 +2051,36 @@ function renderHistoryRun(run) {
     }
   });
   item.append(metrics);
+  const checksDetails = document.createElement("details");
+  checksDetails.className = "history-output";
+  const checksSummary = document.createElement("summary");
+  checksSummary.textContent = "查看开发检查记录";
   const checks = document.createElement("div");
   checks.className = "history-checks";
-  checks.textContent = "正在读取检查记录…";
-  item.append(checks);
-  void loadChecksForRun(run, checks, historyScope.value);
+  checks.textContent = "展开后加载检查记录…";
+  checksDetails.append(checksSummary, checks);
+  checksDetails.addEventListener("toggle", () => {
+    if (checksDetails.open && !checksDetails.dataset.loaded) {
+      checksDetails.dataset.loaded = "true";
+      void loadChecksForRun(run, checks, historyScope.value);
+    }
+  });
+  item.append(checksDetails);
+  const approvalsDetails = document.createElement("details");
+  approvalsDetails.className = "history-output";
+  const approvalsSummary = document.createElement("summary");
+  approvalsSummary.textContent = "查看审批记录";
   const approvals = document.createElement("div");
   approvals.className = "history-checks";
-  approvals.textContent = "正在读取审批记录…";
-  item.append(approvals);
-  void loadApprovalsForRun(run, approvals, historyScope.value);
+  approvals.textContent = "展开后加载审批记录…";
+  approvalsDetails.append(approvalsSummary, approvals);
+  approvalsDetails.addEventListener("toggle", () => {
+    if (approvalsDetails.open && !approvalsDetails.dataset.loaded) {
+      approvalsDetails.dataset.loaded = "true";
+      void loadApprovalsForRun(run, approvals, historyScope.value);
+    }
+  });
+  item.append(approvalsDetails);
   const recordedText = run.output || run.error;
   if (recordedText) {
     const output = document.createElement("details");
@@ -7064,39 +7084,42 @@ document.querySelectorAll("[data-tauri-drag-region]").forEach((region) => {
   });
 });
 
+function handleGlobalShortcut(key, shiftKey = false) {
+  const lower = String(key || "").toLowerCase();
+  if (!shiftKey && lower === "n") {
+    if (document.querySelector("dialog.axu-modal-open[open]")) return true;
+    newChatButton.click();
+    return true;
+  }
+  if (!shiftKey && key === ",") {
+    openSettingsAtTab("general");
+    return true;
+  }
+  if (!shiftKey && lower === "k") {
+    openSettingsAtTab("history");
+    sessionSearchInput?.focus();
+    sessionSearchInput?.select?.();
+    return true;
+  }
+  if (key === "=" || key === "+") {
+    stepFontSize(1);
+    return true;
+  }
+  if (key === "-" || key === "_") {
+    stepFontSize(-1);
+    return true;
+  }
+  if (key === "0") {
+    persistFontSize("auto");
+    return true;
+  }
+  return false;
+}
+
 document.addEventListener("keydown", (event) => {
   if ((event.metaKey || event.ctrlKey) && !event.altKey) {
-    if (!event.shiftKey && event.key.toLowerCase() === "n") {
-      if (document.querySelector("dialog.axu-modal-open[open]")) return;
+    if (handleGlobalShortcut(event.key, event.shiftKey)) {
       event.preventDefault();
-      newChatButton.click();
-      return;
-    }
-    if (!event.shiftKey && event.key === ",") {
-      event.preventDefault();
-      openSettingsAtTab("general");
-      return;
-    }
-    if (!event.shiftKey && event.key.toLowerCase() === "k") {
-      event.preventDefault();
-      openSettingsAtTab("history");
-      sessionSearchInput?.focus();
-      sessionSearchInput?.select?.();
-      return;
-    }
-    if (event.key === "=" || event.key === "+") {
-      event.preventDefault();
-      stepFontSize(1);
-      return;
-    }
-    if (event.key === "-" || event.key === "_") {
-      event.preventDefault();
-      stepFontSize(-1);
-      return;
-    }
-    if (event.key === "0") {
-      event.preventDefault();
-      persistFontSize("auto");
       return;
     }
   }
@@ -7138,6 +7161,10 @@ if (window.parent !== window) {
     }
     if (event.data?.type === "axu-agent.model-presets-updated") {
       void loadModelPresets();
+      return;
+    }
+    if (event.data?.type === "axu-agent.shortcut") {
+      handleGlobalShortcut(event.data.key, Boolean(event.data.shiftKey));
       return;
     }
     if (event.data?.type !== "axu-agent.reconnect") return;

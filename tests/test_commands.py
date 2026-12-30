@@ -57,6 +57,44 @@ def test_preview_accepts_pytest_and_rejects_shell_and_outside_paths(command_work
     assert "工作目录内" in path_error
 
 
+def test_preview_accepts_pytest_target_without_pyproject(tmp_path, monkeypatch):
+    """工作区根目录无 pyproject.toml / requirements.txt 时，允许显式指定工作区内 .py 测试文件或含 .py 子目录。"""
+    workspace = tmp_path / "ws"
+    sub = workspace / "cua-real-task"
+    sub.mkdir(parents=True)
+    (sub / "stats.py").write_text("x = 1\n", encoding="utf-8")
+    (sub / "test_stats.py").write_text("def test_ok():\n    assert True\n", encoding="utf-8")
+    monkeypatch.setattr(files_mod, "SANDBOX", workspace.resolve())
+
+    preview_file, err_file = commands_mod.prepare_command_preview({
+        "argv": ["pytest", "cua-real-task/test_stats.py"],
+        "cwd": ".",
+        "timeout_seconds": 60,
+    })
+    assert not err_file and preview_file["category"] == "python_test"
+
+    preview_dir, err_dir = commands_mod.prepare_command_preview({
+        "argv": ["pytest", "cua-real-task", "-q"],
+        "cwd": ".",
+        "timeout_seconds": 60,
+    })
+    assert not err_dir and preview_dir["category"] == "python_test"
+
+    _, err_bare = commands_mod.prepare_command_preview({
+        "argv": ["pytest", "-q"],
+        "cwd": ".",
+        "timeout_seconds": 60,
+    })
+    assert "未识别为 Python 项目" in err_bare
+
+    _, err_outside = commands_mod.prepare_command_preview({
+        "argv": ["pytest", "../outside/test_x.py"],
+        "cwd": ".",
+        "timeout_seconds": 60,
+    })
+    assert err_outside
+
+
 @pytest.mark.parametrize("invalid_first", [True, False])
 def test_single_command_blocks_retries_and_resets_each_turn(command_workspace, monkeypatch, invalid_first):
     """首个调用校验失败或执行失败后，换解释器及额外探测均不执行。"""

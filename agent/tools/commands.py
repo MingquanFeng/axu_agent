@@ -708,8 +708,25 @@ def _validate_argv(
                 *install_args,
             ]
             return normalized, resolved_cwd, "python_dependency"
+        path_args = suffix if command == "pytest" else suffix[2:]
         if python_project is None:
-            raise CommandValidationError("当前工作目录未识别为 Python 项目，不能运行 Python 检查。")
+            # 工作区根目录无 pyproject.toml / requirements.txt 时，允许显式指向子目录或 .py 测试文件运行 pytest。
+            has_py_target = False
+            if is_pytest:
+                for raw_arg in path_args:
+                    if not raw_arg or raw_arg.startswith("-"):
+                        continue
+                    target_part = raw_arg.split("::", 1)[0]
+                    candidate = (resolved_cwd / target_part).resolve()
+                    if not candidate.is_relative_to(root):
+                        continue
+                    if (candidate.is_file() and candidate.suffix == ".py") or (
+                        candidate.is_dir() and any(candidate.glob("*.py"))
+                    ):
+                        has_py_target = True
+                        break
+            if not has_py_target:
+                raise CommandValidationError("当前工作目录未识别为 Python 项目，不能运行 Python 检查。")
         if is_ruff_mod:
             ruff_args = suffix[2:]
             if not ruff_args or (ruff_args[0] != "check" and ruff_args[:2] != ["format", "--check"]):
@@ -721,7 +738,6 @@ def _validate_argv(
             _validate_path_args(suffix[2:], resolved_cwd, root, label="mypy", blocked_flags=_MYPY_BLOCKED_FLAGS)
             normalized = argv if isolated else [command, "-I", *argv[1:]]
             return normalized, resolved_cwd, "python_typecheck"
-        path_args = suffix if command == "pytest" else suffix[2:]
         _validate_path_args(path_args, resolved_cwd, root, label="pytest")
         # `python -m pytest` 默认把 cwd 放在 sys.path[0]。Agent 若先获批
         # 写入同名 pytest.py，就能借测试白名单执行任意代码。隔离模式忽略 cwd

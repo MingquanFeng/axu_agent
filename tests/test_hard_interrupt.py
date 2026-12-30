@@ -94,6 +94,51 @@ def test_cancellable_http_aborts_stalled_stream_body() -> None:
         srv.close()
 
 
+def test_cancellable_http_enforces_max_stream_seconds_on_trickle_body() -> None:
+    """服务端持续吐慢速 chunk 绕过单次 read 超时时，总时长上限必须触发 ReadTimeout。"""
+    import httpx
+
+    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(2)
+    port = srv.getsockname()[1]
+
+    def serve() -> None:
+        try:
+            conn, _ = srv.accept()
+            conn.recv(4096)
+            conn.sendall(
+                b"HTTP/1.1 200 OK\r\n"
+                b"Content-Type: text/plain\r\n"
+                b"Transfer-Encoding: chunked\r\n\r\n"
+            )
+            for _ in range(20):
+                conn.sendall(b"1\r\na\r\n")
+                time.sleep(0.1)
+            conn.sendall(b"0\r\n\r\n")
+        except OSError:
+            pass
+        finally:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+    threading.Thread(target=serve, daemon=True).start()
+    ctx = AgentContext(task_name="trickle-timeout", cancel_event=threading.Event())
+    started = time.perf_counter()
+    try:
+        with run_context_scope(ctx):
+            with build_cancellable_http_client(timeout=5.0, max_stream_seconds=0.35) as client:
+                with pytest.raises(httpx.ReadTimeout):
+                    with client.stream("GET", f"http://127.0.0.1:{port}/stream") as resp:
+                        list(resp.iter_bytes())
+        assert time.perf_counter() - started < 1.5
+    finally:
+        ctx.close()
+        srv.close()
+
+
 def test_cancellable_http_isolates_concurrent_runs() -> None:
     srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     srv.bind(("127.0.0.1", 0))

@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Iterator
 import threading
+import time
 
 import httpx
 
@@ -88,25 +89,49 @@ class _RunHttpState:
 
 
 class _CancellableSyncStream(httpx.SyncByteStream):
-    """将异步响应流包装为可随时硬中断的同步字节流。"""
+    """将异步响应流包装为可随时硬中断且受读/总超时约束的同步字节流。"""
 
     def __init__(
         self,
         ctx: AgentContext,
         state: _RunHttpState,
         async_stream: httpx.AsyncByteStream,
+        *,
+        request: httpx.Request | None = None,
+        read_timeout: float | None = None,
+        max_stream_seconds: float | None = None,
     ) -> None:
         self._ctx = ctx
         self._state = state
         self._async_stream = async_stream
         self._aiter = async_stream.__aiter__()
+        self._request = request
+        self._read_timeout = read_timeout
+        self._deadline = (
+            time.monotonic() + max_stream_seconds
+            if max_stream_seconds is not None and max_stream_seconds > 0
+            else None
+        )
 
     def __iter__(self) -> Iterator[bytes]:
         while True:
+            step_timeout = self._read_timeout
+            if self._deadline is not None:
+                remaining = self._deadline - time.monotonic()
+                if remaining <= 0:
+                    self.close()
+                    raise httpx.ReadTimeout("流式响应超过总超时上限。", request=self._request)
+                step_timeout = remaining if step_timeout is None else min(step_timeout, remaining)
             try:
-                yield self._state.run_coro(self._ctx, self._aiter.__anext__())
+                coro = self._aiter.__anext__()
+                if step_timeout is not None and step_timeout > 0:
+                    coro = asyncio.wait_for(coro, timeout=step_timeout)
+                yield self._state.run_coro(self._ctx, coro)
             except StopAsyncIteration:
                 break
+            except TimeoutError as exc:
+                self.close()
+                raise httpx.ReadTimeout("流式响应读取超时。", request=self._request) from exc
 
     def close(self) -> None:
         self._state.close_stream(self._async_stream)
@@ -115,10 +140,11 @@ class _CancellableSyncStream(httpx.SyncByteStream):
 class CancellableHTTPTransport(httpx.BaseTransport):
     """支持按 AgentContext 立即中止在途请求的同步 httpx Transport。"""
 
-    def __init__(self) -> None:
+    def __init__(self, *, max_stream_seconds: float | None = None) -> None:
         self._fallback = httpx.HTTPTransport()
         self._states: dict[int, _RunHttpState] = {}
         self._lock = threading.Lock()
+        self._max_stream_seconds = max_stream_seconds
 
     def _state_for(self, ctx: AgentContext) -> _RunHttpState:
         key = id(ctx)
@@ -143,7 +169,21 @@ class CancellableHTTPTransport(httpx.BaseTransport):
         check_cancelled(ctx)
         state = self._state_for(ctx)
         response = state.run_coro(ctx, state.async_transport.handle_async_request(request))
-        wrapped = _CancellableSyncStream(ctx, state, response.stream)
+        ext_timeout = request.extensions.get("timeout") if isinstance(request.extensions, dict) else None
+        raw_read = ext_timeout.get("read") if isinstance(ext_timeout, dict) else None
+        read_timeout = float(raw_read) if isinstance(raw_read, (int, float)) and raw_read > 0 else None
+        max_stream = self._max_stream_seconds
+        if max_stream is None and read_timeout is not None:
+            # 防止上游持续吐心跳/极慢 chunk 绕过 httpx 单次 read 超时导致任务无限挂起。
+            max_stream = max(read_timeout * 3.0, 180.0)
+        wrapped = _CancellableSyncStream(
+            ctx,
+            state,
+            response.stream,
+            request=request,
+            read_timeout=read_timeout,
+            max_stream_seconds=max_stream,
+        )
         return httpx.Response(
             status_code=response.status_code,
             headers=response.headers,
@@ -158,9 +198,15 @@ class CancellableHTTPTransport(httpx.BaseTransport):
 _REAL_HTTPX_CLIENT = httpx.Client
 
 
-def build_cancellable_http_client(*, timeout: float, client_cls=None, **kwargs) -> httpx.Client:
+def build_cancellable_http_client(
+    *,
+    timeout: float,
+    max_stream_seconds: float | None = None,
+    client_cls=None,
+    **kwargs,
+) -> httpx.Client:
     """构造接入当前运行上下文硬中断的同步 httpx.Client。"""
     target_cls = client_cls or _REAL_HTTPX_CLIENT
     if target_cls is _REAL_HTTPX_CLIENT and "transport" not in kwargs:
-        kwargs["transport"] = CancellableHTTPTransport()
+        kwargs["transport"] = CancellableHTTPTransport(max_stream_seconds=max_stream_seconds)
     return target_cls(timeout=timeout, **kwargs)

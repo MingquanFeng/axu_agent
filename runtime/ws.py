@@ -492,6 +492,14 @@ async def _launch_ws_run(
             authorized_scope=authorized_scope,
             authorized_scope_version=authorized_scope_version,
         )
+        if thread_id and hasattr(store, "list_thread_command_receipts"):
+            from agent.verification import _norm_cwd_for_match
+
+            for rec in store.list_thread_command_receipts(thread_id, workspace=workspace):
+                receipt = (tuple(rec["argv"]), _norm_cwd_for_match(rec["cwd"]))
+                ctx.plan_state.executed_commands.add(receipt)
+                if rec["ok"]:
+                    ctx.plan_state.successful_commands.add(receipt)
     if dev_task_id and hasattr(store, "get_dev_task"):
         saved_task = store.get_dev_task(dev_task_id, workspace=workspace)
         if saved_task is not None:

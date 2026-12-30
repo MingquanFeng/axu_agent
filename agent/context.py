@@ -789,16 +789,17 @@ class PlanState:
         """记录非清单工具的真实执行回执，供后续 write_todos 状态校核。"""
         if not tool_name or tool_name == "write_todos":
             return
-        from .verification import command_key
+        from .verification import _norm_cwd_for_match, command_key
 
         with self._lock:
             if tool_name == "run_command" and isinstance(args, dict):
                 argv, cwd = args.get("argv"), args.get("cwd", ".")
                 if isinstance(argv, list) and all(isinstance(arg, str) for arg in argv) and isinstance(cwd, str):
-                    cmd_k = command_key(argv, cwd)
-                    self.executed_commands.add((tuple(argv), cwd))
+                    norm_cwd = _norm_cwd_for_match(cwd)
+                    cmd_k = command_key(argv, norm_cwd)
+                    self.executed_commands.add((tuple(argv), norm_cwd))
                     if ok:
-                        self.successful_commands.add((tuple(argv), cwd))
+                        self.successful_commands.add((tuple(argv), norm_cwd))
                         self.failed_command_keys.pop(cmd_k, None)
                         if not self.failed_command_keys:
                             self.unresolved_failures.pop("run_command", None)
@@ -814,6 +815,23 @@ class PlanState:
                             self.unresolved_failures.pop(peer, None)
             else:
                 self.unresolved_failures[tool_name] = message or "执行失败"
+
+    @staticmethod
+    def _command_receipt_matched(
+        planned_argv: list[str],
+        planned_cwd: str,
+        receipts: set[tuple[tuple[str, ...], str]],
+    ) -> bool:
+        from .verification import _command_argv_matches, _norm_cwd_for_match
+
+        norm_cwd = _norm_cwd_for_match(planned_cwd)
+        if (tuple(planned_argv), norm_cwd) in receipts:
+            return True
+        return any(
+            _norm_cwd_for_match(rc_cwd) == norm_cwd
+            and _command_argv_matches(planned_argv, list(rc_argv))
+            for rc_argv, rc_cwd in receipts
+        )
 
     def apply_model_todos(self, todos: list[dict[str, Any]]) -> tuple[int, str | None]:
         """校验并记录模型提交的计划清单，防止覆盖用户跳过或终止决定。"""
@@ -838,7 +856,7 @@ class PlanState:
                     for tok in ("repro", "复现", "重现")
                 )
                 and all(
-                    (tuple(cmd["argv"]), cmd["cwd"]) in self.executed_commands
+                    self._command_receipt_matched(cmd["argv"], cmd["cwd"], self.executed_commands)
                     for cmd in item.get("required_commands", [])
                 )
                 for item in todos
@@ -851,9 +869,8 @@ class PlanState:
                 is_repro_step = any(tok in step_text for tok in ("repro", "复现", "重现"))
                 if status == "completed" and previous_status.get(step_id) != "completed":
                     for command in item.get("required_commands", []):
-                        receipt = (tuple(command["argv"]), command["cwd"])
                         allowed_receipts = self.executed_commands if is_repro_step else self.successful_commands
-                        if receipt not in allowed_receipts:
+                        if not self._command_receipt_matched(command["argv"], command["cwd"], allowed_receipts):
                             return self.version, f"步骤 {step_id} 所需命令尚未成功执行：{command['argv']}。"
                     step_accs = {
                         str(a).strip() for a in (item.get("acceptance_ids") or [])

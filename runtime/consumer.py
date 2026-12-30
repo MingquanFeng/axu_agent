@@ -384,10 +384,16 @@ class StreamConsumer:
         if "<tool_call>" in output:
             output = re.sub(r"<tool_call>[\s\S]*?(?:</tool_call>|$)", "", output).strip()
         if not output.strip():
+            invalid_calls = _last_invalid_tool_calls(final_state.get("messages", []))
+            if invalid_calls:
+                names = "、".join(dict.fromkeys(str(c.get("name") or "未知工具") for c in invalid_calls))
+                message = f"模型生成的工具调用参数格式无效（{names}），无法继续执行。请重试或切换模型。"
+            else:
+                message = "模型未返回有效答复，无法确认任务完成。请重试或调整要求。"
             # 内部权限提示不能代替模型的答复；正常结束流也不代表任务完成。
             self._emit_terminal(RunError(
                 run_id=self.run_id,
-                message="模型未返回有效答复，无法确认任务完成。请重试或调整要求。",
+                message=message,
                 # recoverable=True 专用于不结束运行的协议警告。
                 # 空答复已经结束消费循环，必须让客户端释放忙碌状态。
                 recoverable=False,
@@ -603,6 +609,19 @@ class StreamConsumer:
         """连接已不存在，取消仍在等队列空位的投递，不影响终态持久化。"""
         for task in tuple(self._put_tasks):
             task.cancel()
+
+
+def _last_invalid_tool_calls(messages: list) -> list[dict]:
+    """返回本轮最后一条无正文 AIMessage 中解析失败的工具调用列表。"""
+    for msg in reversed(messages):
+        if isinstance(msg, HumanMessage):
+            break
+        if isinstance(msg, AIMessage):
+            if msg.name == "context_hint" or msg.tool_calls:
+                continue
+            invalid = getattr(msg, "invalid_tool_calls", None)
+            return list(invalid) if isinstance(invalid, list) and invalid else []
+    return []
 
 
 def _last_message_text(messages: list) -> str:

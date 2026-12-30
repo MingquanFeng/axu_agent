@@ -123,3 +123,25 @@ def test_cached_tokens_tracked_in_metrics_and_context_debug():
     ctx2 = AgentContext(task_name="no-cache-track")
     agent2.invoke({"messages": [HumanMessage(content="hi")]}, {"configurable": {"thread_id": "p1-nocache"}}, context=ctx2)
     assert ctx2.metrics.snapshot()["cached_tokens"] is None
+
+
+def test_middleware_drops_empty_ai_message_with_invalid_tool_calls():
+    """历史中的空 AIMessage（如畸形 invalid_tool_calls 遗留）发给模型前必须过滤，避免 400。"""
+    model = _RecordingModel(messages=iter([AIMessage(content="ok")]))
+    agent = build_agent(model=model, checkpointer=InMemorySaver())
+    ctx = AgentContext(task_name="drop-empty-ai")
+    bad_ai = AIMessage(
+        content="",
+        tool_calls=[],
+        invalid_tool_calls=[{"name": "write_todos", "args": "{bad", "id": "tc-bad", "error": None}],
+    )
+    agent.invoke(
+        {"messages": [HumanMessage(content="实现记账工具"), bad_ai, HumanMessage(content="继续")]},
+        {"configurable": {"thread_id": "p1-empty-ai"}},
+        context=ctx,
+    )
+    sent = model.calls[0]["messages"]
+    assert not any(
+        isinstance(m, AIMessage) and not m.content and not getattr(m, "tool_calls", None)
+        for m in sent
+    )

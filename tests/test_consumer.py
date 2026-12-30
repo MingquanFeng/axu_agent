@@ -119,6 +119,74 @@ def test_final_text_does_not_reuse_internal_hint_or_previous_answer():
     assert _last_message_text(messages) == "当前不支持删除文件，文件未删除。"
 
 
+def test_empty_model_answer_with_invalid_tool_calls_reports_tool_name():
+    """模型仅产出解析失败的 invalid_tool_calls 时，报错应明确提示工具名。"""
+    class InvalidToolCallAgent:
+        def stream(self, *args, **kwargs):
+            yield "values", {"messages": [
+                HumanMessage(content="更新计划"),
+                AIMessage(
+                    content="",
+                    tool_calls=[],
+                    invalid_tool_calls=[{"name": "write_todos", "args": "{bad", "id": "tc-1", "error": None}],
+                ),
+            ]}
+
+    async def scenario():
+        queue = asyncio.Queue(maxsize=64)
+        thread = _run_consumer(InvalidToolCallAgent(), queue, asyncio.get_running_loop())
+        events = await _collect(queue)
+        thread.join(timeout=5)
+        return events
+
+    events = asyncio.run(scenario())
+    assert isinstance(events[-1], RunError)
+    assert "工具调用参数格式无效" in events[-1].message
+    assert "write_todos" in events[-1].message
+    assert events[-1].recoverable is False
+
+
+def test_plan_state_matches_isolated_python_flag_and_restores_receipts(tmp_path):
+    """required_commands 应匹配注入 -I 的实跑回执，并能从 RuntimeStore 跨轮恢复。"""
+    from agent.context import PlanState
+    from runtime.storage import RuntimeStore
+
+    store = RuntimeStore(tmp_path / "runtime.sqlite3")
+    ws = str(tmp_path / "ws")
+    import json
+
+    store.start_run(run_id="run-1", thread_id="t-ledger", task_name="t1", trigger="api", instruction="init", workspace=ws)
+    eid = store.start_command_execution(
+        run_id="run-1", call_id="c-1", category="python_test",
+        argv=json.dumps(["python3", "-I", "-m", "pytest", "-v"]), cwd=".", timeout_seconds=60, workspace=ws,
+    )
+    store.finish_command_execution(eid, status="succeeded", exit_code=0, output_summary="158 passed")
+
+    # 其他工作区同 thread_id 不得串入回执。
+    other_ws = str(tmp_path / "other")
+    assert store.list_thread_command_receipts("t-ledger", workspace=other_ws) == []
+    receipts = store.list_thread_command_receipts("t-ledger", workspace=ws)
+    assert receipts == [{"argv": ["python3", "-I", "-m", "pytest", "-v"], "cwd": ".", "ok": True}]
+
+    plan = PlanState()
+    todos = [{
+        "id": "step-run-and-verify",
+        "content": "运行 pytest 全量测试",
+        "status": "in_progress",
+        "required_commands": [{"argv": ["python3", "-m", "pytest", "-v"], "cwd": ".", "timeout_seconds": 120}],
+    }]
+    _, err = plan.apply_model_todos(todos)
+    assert err is None
+    for rec in receipts:
+        plan.executed_commands.add((tuple(rec["argv"]), rec["cwd"]))
+        if rec["ok"]:
+            plan.successful_commands.add((tuple(rec["argv"]), rec["cwd"]))
+
+    done_todos = [{**todos[0], "status": "completed"}]
+    _, err2 = plan.apply_model_todos(done_todos)
+    assert err2 is None
+
+
 def test_empty_model_answer_emits_error_instead_of_success():
     """只有内部提示和空模型答复时，桌面端必须收到未完成终态。"""
     class EmptyStreamAgent:

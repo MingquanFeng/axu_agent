@@ -1275,6 +1275,45 @@ class RuntimeStore:
             return None
         return {"argv": argv, "cwd": row["cwd"], "timeout_seconds": row["timeout_seconds"], "output_summary": row["output_summary"]}
 
+    def list_thread_command_receipts(self, thread_id: str, *, workspace: str | None = None) -> list[dict]:
+        """读取同一会话已完成的命令回执，供跨轮续跑时恢复 write_todos 校验状态。"""
+        if not thread_id:
+            return []
+        self.initialize()
+        with self._connect() as connection:
+            if workspace:
+                rows = connection.execute(
+                    """
+                    SELECT c.argv, c.cwd, c.status
+                    FROM command_executions AS c
+                    JOIN agent_runs AS r ON r.run_id = c.run_id
+                    WHERE r.thread_id = ? AND c.workspace = ?
+                      AND c.status IN ('succeeded', 'failed')
+                    ORDER BY c.id ASC
+                    """,
+                    (thread_id, workspace),
+                ).fetchall()
+            else:
+                rows = connection.execute(
+                    """
+                    SELECT c.argv, c.cwd, c.status
+                    FROM command_executions AS c
+                    JOIN agent_runs AS r ON r.run_id = c.run_id
+                    WHERE r.thread_id = ? AND c.status IN ('succeeded', 'failed')
+                    ORDER BY c.id ASC
+                    """,
+                    (thread_id,),
+                ).fetchall()
+        receipts: list[dict] = []
+        for row in rows:
+            try:
+                argv = json.loads(row["argv"])
+            except (TypeError, json.JSONDecodeError):
+                continue
+            if isinstance(argv, list) and all(isinstance(item, str) for item in argv):
+                receipts.append({"argv": argv, "cwd": row["cwd"] or ".", "ok": row["status"] == "succeeded"})
+        return receipts
+
     def update_repair_session(self, repair_run_id: str, *, status: str | None = None, attempts: int | None = None, backup_id: str | None = None) -> None:
         """保存修复轮次、终态和可恢复备份标识。"""
         self.initialize()

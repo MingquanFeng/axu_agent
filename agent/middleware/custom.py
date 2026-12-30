@@ -855,6 +855,12 @@ class ContextInjectionMiddleware(AgentMiddleware):
                 and message.name == "context_hint"
                 and not getattr(message, "tool_calls", None)
             )
+            and not (
+                isinstance(message, AIMessage)
+                and not getattr(message, "tool_calls", None)
+                and not (message.content if isinstance(message.content, str) else "").strip()
+                and not (isinstance(message.content, list) and message.content)
+            )
         ]
         compacted_messages = _compact_messages_for_budget(
             filtered_messages,

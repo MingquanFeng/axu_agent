@@ -544,6 +544,29 @@ def test_plan_cannot_complete_check_without_matching_successful_command():
     assert state.apply_model_todos([complete])[1] is None
 
 
+def test_reproduce_failure_step_allows_executed_failed_command_and_acceptance():
+    """复现失败步骤允许以已执行但失败（exit!=0）的命令回执标记完成，避免鸡生蛋死锁。"""
+    from agent.context import PlanState
+
+    state = PlanState()
+    command = {"argv": ["pytest", "cua-complex-task/test_analytics.py"], "cwd": "."}
+    repro = {
+        "id": "reproduce_failure",
+        "content": "运行 pytest 复现失败",
+        "status": "pending",
+        "required_commands": [command],
+        "acceptance_ids": ["acc_repro_bug"],
+    }
+    assert state.apply_model_todos([repro])[1] is None
+    state.acceptance_checks["c1"] = {"acceptance_id": "acc_repro_bug", "status": "failed"}
+    # 未执行命令前仍拒绝完成
+    assert "尚未成功执行" in state.apply_model_todos([{**repro, "status": "completed"}])[1]
+    # 实际执行后（ok=False 代表成功复现失败）允许推进复现步骤，且不应阻塞后续非复现步骤
+    state.record_tool_receipt("run_command", ok=False, message="exit 1", args=command)
+    next_step = {"id": "step2_analytics", "content": "修复聚合逻辑", "status": "completed"}
+    assert state.apply_model_todos([{**repro, "status": "completed"}, next_step])[1] is None
+
+
 def test_permission_preview_scope_version_changes_only_with_authorization_scope():
     """进度更新沿用范围版本；增删路径、调整内容或跳过步骤使旧授权失效。"""
     from agent.context import PlanState

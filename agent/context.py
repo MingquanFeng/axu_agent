@@ -444,6 +444,7 @@ class PlanState:
     unresolved_failures: dict[str, str] = field(default_factory=dict)
     failed_command_keys: dict[str, str] = field(default_factory=dict)
     successful_commands: set[tuple[tuple[str, ...], str]] = field(default_factory=set)
+    executed_commands: set[tuple[tuple[str, ...], str]] = field(default_factory=set)
     acceptance_checks: dict[str, dict[str, Any]] = field(default_factory=dict)
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False, compare=False)
 
@@ -795,6 +796,7 @@ class PlanState:
                 argv, cwd = args.get("argv"), args.get("cwd", ".")
                 if isinstance(argv, list) and all(isinstance(arg, str) for arg in argv) and isinstance(cwd, str):
                     cmd_k = command_key(argv, cwd)
+                    self.executed_commands.add((tuple(argv), cwd))
                     if ok:
                         self.successful_commands.add((tuple(argv), cwd))
                         self.failed_command_keys.pop(cmd_k, None)
@@ -828,13 +830,30 @@ class PlanState:
                 if item.get("status") == "skipped" and item.get("adjusted_by") == "user"
             }
             acknowledged_failure = False
+            repro_completed = any(
+                item.get("status") == "completed"
+                and previous_status.get(str(item.get("id") or "")) != "completed"
+                and any(
+                    tok in f"{item.get('id') or ''} {item.get('content') or ''} {item.get('expected_result') or ''}".lower()
+                    for tok in ("repro", "复现", "重现")
+                )
+                and all(
+                    (tuple(cmd["argv"]), cmd["cwd"]) in self.executed_commands
+                    for cmd in item.get("required_commands", [])
+                )
+                for item in todos
+            )
+            only_run_command_failed = set(self.unresolved_failures) == {"run_command"}
             for item in todos:
                 step_id = str(item.get("id") or "")
                 status = item.get("status")
+                step_text = f"{step_id} {item.get('content') or ''} {item.get('expected_result') or ''}".lower()
+                is_repro_step = any(tok in step_text for tok in ("repro", "复现", "重现"))
                 if status == "completed" and previous_status.get(step_id) != "completed":
                     for command in item.get("required_commands", []):
                         receipt = (tuple(command["argv"]), command["cwd"])
-                        if receipt not in self.successful_commands:
+                        allowed_receipts = self.executed_commands if is_repro_step else self.successful_commands
+                        if receipt not in allowed_receipts:
                             return self.version, f"步骤 {step_id} 所需命令尚未成功执行：{command['argv']}。"
                     step_accs = {
                         str(a).strip() for a in (item.get("acceptance_ids") or [])
@@ -843,7 +862,7 @@ class PlanState:
                     for crit in (item.get("acceptance_items") or []):
                         if isinstance(crit, dict) and isinstance(crit.get("id"), str) and crit["id"].strip():
                             step_accs.add(crit["id"].strip())
-                    if step_accs:
+                    if step_accs and not is_repro_step:
                         for ev in self.acceptance_checks.values():
                             if ev.get("acceptance_id") in step_accs and ev.get("status") != "passed":
                                 return (
@@ -856,6 +875,7 @@ class PlanState:
                     self.unresolved_failures
                     and status == "completed"
                     and previous_status.get(step_id) != "completed"
+                    and not (only_run_command_failed and (is_repro_step or repro_completed))
                 ):
                     failed_tools = "、".join(sorted(self.unresolved_failures))
                     return (
@@ -864,7 +884,7 @@ class PlanState:
                     )
                 if status in {"failed", "skipped"} and previous_status.get(step_id) != status:
                     acknowledged_failure = True
-            if acknowledged_failure:
+            if acknowledged_failure or (repro_completed and only_run_command_failed):
                 self.unresolved_failures.clear()
             expansion_error = self.check_scope_expansion(self.authorized_scope, todos)
             if expansion_error:

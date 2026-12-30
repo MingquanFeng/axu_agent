@@ -18,6 +18,8 @@ const jsFiles = [
   "scripts/check.mjs",
   "scripts/smoke.mjs",
   "web/shared.js",
+  "web/appearance.js",
+  "web/modals.js",
   "web/markdown.js",
   "web/history_date_filter.mjs",
   "web/workbench.js",

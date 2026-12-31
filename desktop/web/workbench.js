@@ -2848,6 +2848,31 @@ async function recoverThread(run, scope = "current") {
         && msg.content.startsWith("调用工具：");
     };
 
+    const parseParallelSubtaskLines = (rawText) => {
+      const text = String(rawText || "");
+      if (!text.startsWith("并行编排批次")) return [];
+      const workers = [];
+      for (const line of text.split(/\r?\n/)) {
+        const trimmed = line.trim();
+        if (!trimmed.startsWith("- ")) continue;
+        const mFail = trimmed.match(/^- \[(failed|cancelled|error)\]\s+([^(]+?)\s*\([^,]+,\s*(\d+)ms[^)]*\)[：:]\s*(.*)$/i);
+        if (mFail) {
+          workers.push({ state: "error", role: mFail[2].trim(), duration: `${(Number(mFail[3]) / 1000).toFixed(1)}s`, detail: mFail[4].trim() });
+          continue;
+        }
+        const mOk = trimmed.match(/^- ([^(]+?)\s*\([^,]+,\s*(\d+)ms[^)]*\)[：:]\s*(.*)$/);
+        if (mOk) {
+          workers.push({ state: "done", role: mOk[1].trim(), duration: `${(Number(mOk[2]) / 1000).toFixed(1)}s`, detail: mOk[3].trim() });
+          continue;
+        }
+        const mConf = trimmed.match(/^- ([^(]+?)\s*\([^)]+\)\s*改动[：:]\s*(.*)$/);
+        if (mConf) {
+          workers.push({ state: "error", role: mConf[1].trim(), duration: "", detail: `改动：${mConf[2].trim()}` });
+        }
+      }
+      return workers;
+    };
+
     const appendHistoryToolGroup = (items) => {
       if (!items.length) return;
       const container = document.createElement("section");
@@ -2917,6 +2942,34 @@ async function recoverThread(run, scope = "current") {
         }
         entry.append(entrySummary, body);
         list.append(entry);
+        if (toolName === "dispatch_parallel_subtasks" && pair.result?.content) {
+          const subtasks = parseParallelSubtaskLines(pair.result.content);
+          if (subtasks.length) {
+            const subWrap = document.createElement("div");
+            subWrap.className = "history-subtasks";
+            for (const sub of subtasks) {
+              const row = document.createElement("div");
+              row.className = "history-subtask-row";
+              row.dataset.state = sub.state;
+              const roleEl = document.createElement("span");
+              roleEl.className = "history-subtask-role";
+              roleEl.textContent = sub.role;
+              const detailEl = document.createElement("span");
+              detailEl.className = "history-subtask-detail";
+              detailEl.textContent = sub.detail;
+              detailEl.title = sub.detail;
+              row.append(roleEl, detailEl);
+              if (sub.duration) {
+                const durEl = document.createElement("span");
+                durEl.className = "history-subtask-dur";
+                durEl.textContent = sub.duration;
+                row.append(durEl);
+              }
+              subWrap.append(row);
+            }
+            list.append(subWrap);
+          }
+        }
       }
       details.append(summary, list);
       container.append(details);
@@ -3859,8 +3912,12 @@ function resetSessionWorkbenchState() {
   engineeringState.lastCheck = null;
   if (typeof renderEngineeringVerify === "function") renderEngineeringVerify();
   currentCanvasFile = "";
+  currentCanvasContent = "";
   if (railCanvasDot) railCanvasDot.hidden = true;
   if (liveCanvasRefreshBtn) liveCanvasRefreshBtn.hidden = true;
+  if (liveCanvasWrapBtn) liveCanvasWrapBtn.hidden = true;
+  if (liveCanvasCopyBtn) liveCanvasCopyBtn.hidden = true;
+  if (liveCanvasLocateBtn) liveCanvasLocateBtn.hidden = true;
   if (liveCanvasKind) liveCanvasKind.textContent = "画布";
   if (liveCanvasPath) {
     liveCanvasPath.textContent = "尚未选中文件";
@@ -8337,12 +8394,56 @@ const runDiffEmpty = $("#runDiffEmpty");
 const runDiffList = $("#runDiffList");
 const liveCanvasKind = $("#liveCanvasKind");
 const liveCanvasPath = $("#liveCanvasPath");
+const liveCanvasWrapBtn = $("#liveCanvasWrapBtn");
+const liveCanvasCopyBtn = $("#liveCanvasCopyBtn");
+const liveCanvasLocateBtn = $("#liveCanvasLocateBtn");
 const liveCanvasRefreshBtn = $("#liveCanvasRefreshBtn");
 const liveCanvasBody = $("#liveCanvasBody");
 
 let currentRailTab = "diff";
 let currentDiffRunId = null;
 let currentCanvasFile = "";
+let currentCanvasContent = "";
+let currentCanvasWrap = false;
+
+liveCanvasWrapBtn?.addEventListener("click", () => {
+  currentCanvasWrap = !currentCanvasWrap;
+  liveCanvasWrapBtn.classList.toggle("is-active", currentCanvasWrap);
+  liveCanvasBody?.querySelectorAll(".live-canvas-code-wrap").forEach((el) => {
+    el.classList.toggle("is-wrap", currentCanvasWrap);
+  });
+});
+
+liveCanvasCopyBtn?.addEventListener("click", async () => {
+  if (!currentCanvasContent) return;
+  try {
+    await navigator.clipboard.writeText(currentCanvasContent);
+  } catch {
+    const ta = document.createElement("textarea");
+    ta.value = currentCanvasContent;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.append(ta);
+    ta.select();
+    document.execCommand("copy");
+    ta.remove();
+  }
+  const orig = liveCanvasCopyBtn.textContent;
+  liveCanvasCopyBtn.textContent = "已复制";
+  liveCanvasCopyBtn.classList.add("is-active");
+  setTimeout(() => {
+    liveCanvasCopyBtn.textContent = orig;
+    liveCanvasCopyBtn.classList.remove("is-active");
+  }, 1400);
+});
+
+liveCanvasLocateBtn?.addEventListener("click", () => {
+  if (!currentCanvasFile) return;
+  const fullPath = currentWorkingDirectory
+    ? `${currentWorkingDirectory.replace(/\/$/, "")}/${currentCanvasFile.replace(/^\//, "")}`
+    : currentCanvasFile;
+  revealWorkspaceFile(fullPath);
+});
 
 function setRailTab(tab) {
   currentRailTab = tab === "canvas" ? "canvas" : tab === "files" ? "files" : "diff";
@@ -8744,7 +8845,7 @@ function highlightCodeLine(rawLine, group) {
 
 function renderCanvasCodeView(content, langGroup) {
   const wrap = document.createElement("div");
-  wrap.className = "live-canvas-code-wrap";
+  wrap.className = `live-canvas-code-wrap${currentCanvasWrap ? " is-wrap" : ""}`;
   const lines = String(content || "").replace(/\r\n/g, "\n").split("\n");
   const frag = document.createDocumentFragment();
   for (let i = 0; i < lines.length; i += 1) {
@@ -8788,7 +8889,15 @@ async function openLiveCanvas(relativePath, { autoOpen = true } = {}) {
     }
     const data = await resp.json();
     const fmt = detectCanvasFormat(data.relative_path || relativePath, data.kind);
+    currentCanvasContent = typeof data.content === "string" ? data.content : "";
     if (liveCanvasKind) liveCanvasKind.textContent = fmt.label;
+    const isWrappable = fmt.mode === "code" || fmt.mode === "json" || fmt.mode === "html";
+    if (liveCanvasWrapBtn) {
+      liveCanvasWrapBtn.hidden = !isWrappable;
+      liveCanvasWrapBtn.classList.toggle("is-active", currentCanvasWrap);
+    }
+    if (liveCanvasCopyBtn) liveCanvasCopyBtn.hidden = !currentCanvasContent;
+    if (liveCanvasLocateBtn) liveCanvasLocateBtn.hidden = false;
 
     liveCanvasBody.replaceChildren();
     liveCanvasBody.dataset.mode = fmt.mode;

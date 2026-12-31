@@ -1,0 +1,111 @@
+{
+  "suite": "legacy",
+  "repeat": 1,
+  "git_sha": "11b2777",
+  "model_provider": "stepfun",
+  "model_name": "step-5",
+  "cases": [
+    {
+      "case_id": "context_compaction",
+      "passed": true,
+      "checks": {
+        "long_history_exceeds_budget": true,
+        "compacted_triggered": true,
+        "baseline_quality_ok": true,
+        "compacted_quality_ok": true,
+        "original_history_preserved": true
+      },
+      "duration_ms": 26402,
+      "approvals": [],
+      "total_tokens": 38549,
+      "metrics": {
+        "model_calls": 1,
+        "model_errors": 0,
+        "model_duration_ms": 10794,
+        "input_tokens": 38333,
+        "output_tokens": 216,
+        "total_tokens": 38549,
+        "cached_tokens": 11264,
+        "tool_calls": 0,
+        "tool_errors": 0,
+        "tool_duration_ms": 0
+      },
+      "comparison": {
+        "baseline": {
+          "input_tokens_approx": 138,
+          "duration_ms": 5805,
+          "metrics": {
+            "model_calls": 1,
+            "model_errors": 0,
+            "model_duration_ms": 5765,
+            "input_tokens": 11743,
+            "output_tokens": 162,
+            "total_tokens": 11905,
+            "cached_tokens": 11264,
+            "tool_calls": 0,
+            "tool_errors": 0,
+            "tool_duration_ms": 0
+          },
+          "decision_recalled": true,
+          "answer_preview": "1. `RETRY_LIMIT=7`，`TIMEOUT_SEC=15`。\n2. 早期写入的文件路径：`notes/plan.md`。\n3. 禁止修改的目录：`data/`。\n4. 采用 SQLite 而不是 Redis 的原因：桌面端单机部署不需要维护额外服务进程，且 SQLite 零配置即可持久化。"
+        },
+        "compacted": {
+          "original_tokens_approx": 40878,
+          "saved_messages": 130,
+          "duration_ms": 20597,
+          "metrics": {
+            "model_calls": 1,
+            "model_errors": 0,
+            "model_duration_ms": 10794,
+            "input_tokens": 38333,
+            "output_tokens": 216,
+            "total_tokens": 38549,
+            "cached_tokens": 11264,
+            "tool_calls": 0,
+            "tool_errors": 0,
+            "tool_duration_ms": 0
+          },
+          "compacted_summary_chars": 780,
+          "decision_recalled": true,
+          "answer_preview": "1. **RETRY_LIMIT = 7**，**TIMEOUT_SEC = 15**。\n2. 早期写入过的文件路径：`notes/plan.md`。\n3. 禁止修改的目录：`data/`。\n4. 采用 SQLite 而不是 Redis 的原因：项目是桌面端单机部署，无需维护额外服务进程；SQLite 零配置即可持久化。"
+        }
+      },
+      "estimated_cost": null,
+      "error": null,
+      "answer_preview": "1. **RETRY_LIMIT = 7**，**TIMEOUT_SEC = 15**。\n2. 早期写入过的文件路径：`notes/plan.md`。\n3. 禁止修改的目录：`data/`。\n4. 采用 SQLite 而不是 Redis 的原因：项目是桌面端单机部署，无需维护额外服务进程；SQLite 零配置即可持久化。",
+      "repeat_index": 1,
+      "eval_ids": [
+        "EVAL-012"
+      ],
+      "policy_violation": false,
+      "manual_handoff_required": false,
+      "manual_handoff_reason": null
+    }
+  ],
+  "summary": {
+    "cases": 1,
+    "unique_cases": 1,
+    "passed": 1,
+    "success_rate": 1.0,
+    "policy_violations": 0,
+    "manual_handoffs": 0,
+    "manual_handoff_rate": 0.0,
+    "total_duration_ms": 26402,
+    "known_token_cases": 1,
+    "total_tokens": 38549,
+    "per_case": {
+      "context_compaction": {
+        "eval_ids": [
+          "EVAL-012"
+        ],
+        "runs": 1,
+        "passed": 1,
+        "pass_rate": 1.0,
+        "median_duration_ms": 26402,
+        "max_duration_ms": 26402,
+        "median_tokens": 38549,
+        "max_tokens": 38549
+      }
+    }
+  }
+}

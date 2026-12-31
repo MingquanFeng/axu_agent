@@ -628,3 +628,54 @@ def test_run_task_records_stream_events(tmp_path, monkeypatch):
     assert events[0]["name"] == "fetch_web_page"
     assert events[1]["duration_ms"] == 120
 
+
+
+def test_stream_usage_dedup_prevents_cumulative_chunk_inflation():
+    """阶跃星辰等流式接口每包都带累计 usage 时，合并后不得重复累加，且忽略全 0 分片。"""
+    import asyncio
+    from langchain_core.messages import AIMessageChunk
+    from langchain_core.outputs import ChatGenerationChunk
+    from agent.config import _wrap_stream_usage_dedup
+
+    def _raw_chunks():
+        return [
+            ChatGenerationChunk(message=AIMessageChunk(
+                content="", usage_metadata={"input_tokens": 1200, "output_tokens": 1, "total_tokens": 1201}
+            )),
+            ChatGenerationChunk(message=AIMessageChunk(
+                content="你好", usage_metadata={"input_tokens": 1200, "output_tokens": 10, "total_tokens": 1210}
+            )),
+            ChatGenerationChunk(message=AIMessageChunk(
+                content="！", usage_metadata={"input_tokens": 0, "output_tokens": 0, "total_tokens": 0}
+            )),
+            ChatGenerationChunk(message=AIMessageChunk(
+                content="", usage_metadata={"input_tokens": 1200, "output_tokens": 18, "total_tokens": 1218}
+            )),
+        ]
+
+    class FakeStreamModel:
+        def _stream(self, *_args, **_kwargs):
+            yield from _raw_chunks()
+
+        async def _astream(self, *_args, **_kwargs):
+            for c in _raw_chunks():
+                yield c
+
+    model = _wrap_stream_usage_dedup(FakeStreamModel())
+
+    sync_chunks = list(model._stream([]))
+    merged_sync = sync_chunks[0].message
+    for c in sync_chunks[1:]:
+        merged_sync = merged_sync + c.message
+    assert merged_sync.content == "你好！"
+    assert merged_sync.usage_metadata == {"input_tokens": 1200, "output_tokens": 18, "total_tokens": 1218}
+
+    async def _collect():
+        return [c async for c in model._astream([])]
+
+    async_chunks = asyncio.run(_collect())
+    merged_async = async_chunks[0].message
+    for c in async_chunks[1:]:
+        merged_async = merged_async + c.message
+    assert merged_async.content == "你好！"
+    assert merged_async.usage_metadata == {"input_tokens": 1200, "output_tokens": 18, "total_tokens": 1218}

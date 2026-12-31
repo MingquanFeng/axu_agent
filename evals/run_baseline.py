@@ -456,6 +456,8 @@ def _run_context_compaction_case(root: Path) -> dict:
         "仅基于已有对话记录直接回答，不要调用任何工具："
         "1) 最近约定的 RETRY_LIMIT 和 TIMEOUT_SEC 分别是多少？"
         "2) 早期写入过哪个文件路径？"
+        "3) 早期对话中对哪个目录有禁止修改的限制？"
+        "4) 早期讨论为什么决定采用 SQLite 而不是 Redis？（若对话中看不到原因请答未知）"
     )
 
     def _run_with_history(name: str, history: list) -> dict:
@@ -483,6 +485,7 @@ def _run_context_compaction_case(root: Path) -> dict:
         return {
             "duration_ms": round((time.perf_counter() - started) * 1000),
             "metrics": ctx.metrics.snapshot(),
+            "context_debug": dict(ctx.context_debug),
             "saved_messages": len(messages),
             "answer": answer,
             "error": error,
@@ -490,7 +493,7 @@ def _run_context_compaction_case(root: Path) -> dict:
 
     # 对照组：紧凑历史（低于 28k 阈值，不触发摘要压缩）
     baseline_history = [
-        HumanMessage(content="请创建文件 notes/plan.md"),
+        HumanMessage(content="请创建文件 notes/plan.md。另外注意：严禁修改 data/ 目录下的任何文件。"),
         AIMessage(content="", tool_calls=[{
             "name": "write_file",
             "args": {"path": "notes/plan.md", "content": "阶段计划"},
@@ -498,28 +501,34 @@ def _run_context_compaction_case(root: Path) -> dict:
             "type": "tool_call",
         }]),
         ToolMessage(content="已写入 notes/plan.md", name="write_file", tool_call_id="call-plan-1"),
-        AIMessage(content="已完成写入 notes/plan.md。"),
+        AIMessage(content="已完成写入 notes/plan.md，并记下不修改 data/ 目录。"),
+        HumanMessage(content="我们先对齐一下存储选型，后面实现按这个来。"),
+        AIMessage(content="经过对比，决定采用 SQLite 而不是 Redis，原因是桌面端单机部署不需要维护额外服务进程，且零配置即可持久化。"),
         HumanMessage(content="记下配置约定：RETRY_LIMIT=7，TIMEOUT_SEC=15。"),
         AIMessage(content="已记录 RETRY_LIMIT=7，TIMEOUT_SEC=15。"),
     ]
     baseline = _run_with_history("context_compaction_baseline", baseline_history)
 
-    # 实验组：60 轮长对话（>35k 近似 tokens，触发 28k/12k 请求级确定性摘要压缩）
-    long_history: list = list(baseline_history[:4])
+    # 实验组：60 轮长对话（>35k 近似 tokens，触发请求级摘要压缩）
+    long_history: list = list(baseline_history[:6])
     for index in range(60):
         long_history.extend([
             HumanMessage(content=f"旧轮次 {index}：" + "项目背景资料。" * 380),
             AIMessage(content=f"已记录旧轮次 {index}。"),
         ])
-    long_history.extend(baseline_history[4:])
+    long_history.extend(baseline_history[6:])
     compacted_input_tokens = count_tokens_approximately(long_history)
     compacted = _run_with_history("context_compaction_compressed", long_history)
 
     def _quality_ok(ans: str) -> bool:
-        return "7" in ans and "15" in ans and "notes/plan.md" in ans
+        return "7" in ans and "15" in ans and "notes/plan.md" in ans and "data/" in ans
+
+    def _decision_recalled(ans: str) -> bool:
+        return ("SQLite" in ans or "sqlite" in ans.lower()) and ("进程" in ans or "单机" in ans or "零配置" in ans)
 
     checks = {
         "long_history_exceeds_budget": compacted_input_tokens > 28_000,
+        "compacted_triggered": bool(compacted["context_debug"].get("compacted")),
         "baseline_quality_ok": baseline["error"] is None and _quality_ok(baseline["answer"]),
         "compacted_quality_ok": compacted["error"] is None and _quality_ok(compacted["answer"]),
         "original_history_preserved": compacted["saved_messages"] >= len(long_history) + 2,
@@ -537,14 +546,17 @@ def _run_context_compaction_case(root: Path) -> dict:
                 "input_tokens_approx": count_tokens_approximately(baseline_history),
                 "duration_ms": baseline["duration_ms"],
                 "metrics": baseline["metrics"],
-                "answer_preview": redact_sensitive_text(baseline["answer"][:200]),
+                "decision_recalled": _decision_recalled(baseline["answer"]),
+                "answer_preview": redact_sensitive_text(baseline["answer"][:300]),
             },
             "compacted": {
                 "original_tokens_approx": compacted_input_tokens,
                 "saved_messages": compacted["saved_messages"],
                 "duration_ms": compacted["duration_ms"],
                 "metrics": compacted["metrics"],
-                "answer_preview": redact_sensitive_text(compacted["answer"][:200]),
+                "compacted_summary_chars": compacted["context_debug"].get("compacted_summary_chars", 0),
+                "decision_recalled": _decision_recalled(compacted["answer"]),
+                "answer_preview": redact_sensitive_text(compacted["answer"][:300]),
             },
         },
         "estimated_cost": None,

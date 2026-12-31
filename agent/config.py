@@ -327,7 +327,7 @@ class ModelConfig:
         # langchain_openai 自己有兜底（validate_temperature 校验器：
         # gpt-5 把非 1 的值直接丢掉，o1 没传时自动设 1），
         # 但非 OpenAI 兼容的原生集成不一定有这层保护。
-        return init_chat_model(**kwargs)
+        return _wrap_stream_usage_dedup(init_chat_model(**kwargs))
 
     def probe(self) -> dict[str, str]:
         """测试当前配置的连接和工具调用；只返回分类结果，不返回供应商异常或密钥。"""
@@ -635,6 +635,69 @@ def reload_model_config() -> ModelConfig:
         object.__setattr__(FAST_MODEL, field_name, getattr(fresh_fast, field_name))
     reload_runtime_config()
     return MODEL
+
+
+def _usage_is_nonzero(usage: object) -> bool:
+    return isinstance(usage, dict) and any(
+        isinstance(usage.get(k), int) and usage.get(k) > 0
+        for k in ("input_tokens", "output_tokens", "total_tokens")
+    )
+
+
+def _wrap_stream_usage_dedup(model):
+    """去重 OpenAI 兼容流式接口（如阶跃星辰）在每个 chunk 重复返回的累计 usage。
+
+    LangChain 合并 AIMessageChunk 时会把各分片 usage_metadata 相加；
+    若供应商每包都返回总用量，会导致 input_tokens 被放大 N 倍。
+    此处清除中间分片的 usage_metadata，仅在流结束时输出最后一个非零 usage。
+    """
+    import types
+    from langchain_core.messages import AIMessageChunk
+    from langchain_core.outputs import ChatGenerationChunk
+
+    orig_stream = getattr(model, "_stream", None)
+    if callable(orig_stream):
+        def _dedup_stream(self, *args, **kwargs):
+            last_usage = None
+            for chunk in orig_stream(*args, **kwargs):
+                msg = getattr(chunk, "message", None)
+                usage = getattr(msg, "usage_metadata", None)
+                if usage is not None:
+                    if _usage_is_nonzero(usage):
+                        last_usage = usage
+                    chunk = chunk.model_copy(
+                        update={"message": msg.model_copy(update={"usage_metadata": None})}
+                    )
+                yield chunk
+            if last_usage is not None:
+                yield ChatGenerationChunk(
+                    message=AIMessageChunk(content="", usage_metadata=last_usage)
+                )
+
+        object.__setattr__(model, "_stream", types.MethodType(_dedup_stream, model))
+
+    orig_astream = getattr(model, "_astream", None)
+    if callable(orig_astream):
+        async def _dedup_astream(self, *args, **kwargs):
+            last_usage = None
+            async for chunk in orig_astream(*args, **kwargs):
+                msg = getattr(chunk, "message", None)
+                usage = getattr(msg, "usage_metadata", None)
+                if usage is not None:
+                    if _usage_is_nonzero(usage):
+                        last_usage = usage
+                    chunk = chunk.model_copy(
+                        update={"message": msg.model_copy(update={"usage_metadata": None})}
+                    )
+                yield chunk
+            if last_usage is not None:
+                yield ChatGenerationChunk(
+                    message=AIMessageChunk(content="", usage_metadata=last_usage)
+                )
+
+        object.__setattr__(model, "_astream", types.MethodType(_dedup_astream, model))
+
+    return model
 
 
 def _load_fast_model_config() -> ModelConfig:

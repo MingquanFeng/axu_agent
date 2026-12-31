@@ -275,3 +275,30 @@ def test_llm_digest_appended_and_falls_back_on_failure(monkeypatch):
     custom._LLM_DIGEST_CACHE.clear()
     out = custom._compact_messages_for_budget(msgs, SystemMessage(content="s"), budget=3000)
     assert "[历史对话摘要]" in out[0].content and "模型补充摘要" not in out[0].content
+
+
+def test_llm_digest_keeps_head_and_tail_for_long_transcript(monkeypatch):
+    from langchain_core.messages import AIMessage, HumanMessage
+    from agent import config
+    from agent.middleware import custom
+
+    captured = []
+
+    class CapturingFast:
+        def invoke(self, prompt):
+            captured.append(str(prompt))
+            return type("R", (), {"content": "决策：使用SQLite"})()
+
+    monkeypatch.setattr(config, "has_fast_model_configured", lambda: True)
+    monkeypatch.setattr(config, "build_fast_model", lambda: CapturingFast())
+    custom._LLM_DIGEST_CACHE.clear()
+
+    groups = [[HumanMessage(content="早期架构决策：选SQLite不选Redis"), AIMessage(content="同意")]]
+    groups += [[HumanMessage(content=f"中段填充 {i} " + "背景" * 180), AIMessage(content="ok")] for i in range(60)]
+    groups.append([HumanMessage(content="最新阶段进展：接口联调完成"), AIMessage(content="收到")])
+
+    digest = custom._llm_digest(groups)
+    assert digest == "决策：使用SQLite"
+    assert len(captured) == 1
+    assert "早期架构决策：选SQLite不选Redis" in captured[0]
+    assert "最新阶段进展：接口联调完成" in captured[0]

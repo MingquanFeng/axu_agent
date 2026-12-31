@@ -5,7 +5,7 @@ from pathlib import Path
 from evals.run_context_baseline import large_tool_output, long_conversation, workspace_switch
 
 
-def test_context_probe_enforces_chat_budget_without_losing_other_boundaries(tmp_path: Path) -> None:
+def test_context_probe_enforces_chat_budget_without_losing_other_boundaries(small_context_limits, tmp_path: Path) -> None:
     """长历史应触发请求级预算压缩；工具清理、原始历史与工作区记忆隔离仍须通过。"""
     large = large_tool_output()
     chat = long_conversation()

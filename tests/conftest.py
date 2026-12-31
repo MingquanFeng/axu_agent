@@ -70,3 +70,23 @@ def isolate_long_term_store(monkeypatch):
     import agent.graph as graph_module
 
     monkeypatch.setattr(graph_module, "_build_store", InMemoryStore)
+
+
+@pytest.fixture
+def small_context_limits(monkeypatch):
+    """还原 24k/32k 小窗口阈值，让长上下文用例不必构造 120k+ tokens 的数据。"""
+    from langchain.agents.middleware import ClearToolUsesEdit, ContextEditingMiddleware
+
+    from agent import graph
+    import dataclasses
+
+    from agent import config
+    from agent.middleware import custom
+
+    small = dataclasses.replace(config.RUNTIME, context_input_budget=28_000, recent_history_budget=12_000)
+    monkeypatch.setattr(config, "RUNTIME", small)
+    monkeypatch.setattr(custom, "RUNTIME", small, raising=False)
+    monkeypatch.setattr(graph, "CONTEXT_EDITING", ContextEditingMiddleware(edits=[
+        ClearToolUsesEdit(trigger=24_000, keep=1, exclude_tools=graph.CONTEXT_CLEAR_EXCLUDED_TOOLS, clear_tool_inputs=False),
+        ClearToolUsesEdit(trigger=32_000, keep=0, exclude_tools=graph.CONTEXT_CLEAR_EXCLUDED_TOOLS, clear_tool_inputs=False),
+    ]))

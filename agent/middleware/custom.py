@@ -279,6 +279,31 @@ def _split_turn_groups(messages: list[Any]) -> list[list[Any]]:
     return groups
 
 
+_CONSTRAINT_RE = re.compile(
+    r"不要|不能|不得|禁止|别动|严禁|必须|只能|仅限|务必|不许|\b(?:don't|do not|never|must not|must|only)\b", re.IGNORECASE
+)
+_SENTENCE_SPLIT_RE = re.compile(r"[。！？!?；;\n]+")
+
+
+def _extract_user_constraints(groups: list[list[Any]], limit: int = 10) -> list[str]:
+    """从用户原话中确定性提取禁止/必须类约束，压缩时钉在摘要最前，避免早期口头约定丢失。"""
+    found: list[str] = []
+    for group in groups:
+        for message in group:
+            if not isinstance(message, HumanMessage) or not isinstance(message.content, str):
+                continue
+            if getattr(message, "name", None) in {"context_hint", "context_summary"}:
+                continue
+            for sentence in _SENTENCE_SPLIT_RE.split(message.content):
+                sentence = " ".join(sentence.split())
+                if len(sentence) >= 4 and _CONSTRAINT_RE.search(sentence):
+                    sentence = sentence[:160]
+                    if sentence in found:
+                        found.remove(sentence)
+                    found.append(sentence)
+    return found[-limit:]
+
+
 def _summarize_turn_groups(
     groups: list[list[Any]],
     *,
@@ -347,8 +372,6 @@ def _summarize_turn_groups(
             for p, meta in list(file_digests.items())[-8:]
         ]
         lines.append("文件摘要：" + "、".join(digest_labels))
-    if constraints:
-        lines.append("关键约束：" + "；".join(constraints[-6:]))
     if edited_files:
         lines.append("已修改文件：" + "、".join(edited_files[-8:]))
     if blockers:
@@ -356,12 +379,62 @@ def _summarize_turn_groups(
     if side_effects:
         lines.append("已记录的副作用/计划操作：" + "；".join(side_effects[-8:]))
 
-    summary = "\n".join(lines)
     from ..config import RUNTIME as _RT
     max_chars = getattr(_RT, "summary_max_chars", SUMMARY_MAX_CHARS)
-    if len(summary) > max_chars:
-        summary = summary[: max_chars - 1] + "…"
-    return summary
+    pinned = list(dict.fromkeys([*(constraints or []), *_extract_user_constraints(groups)]))[-10:]
+    head = lines[0]
+    if pinned:
+        # 钉住区不受 summary_max_chars 截断，仅截断其后的普通摘要。
+        head += "\n【必须继续遵守的用户约束】\n" + "\n".join(f"- {item}" for item in pinned)
+    rest = "\n".join(lines[1:])
+    room = max(400, max_chars - len(head))
+    if len(rest) > room:
+        rest = rest[: room - 1] + "…"
+    return head + ("\n" + rest if rest else "")
+
+
+_LLM_DIGEST_CACHE: dict[str, str] = {}
+LLM_DIGEST_MAX_CHARS = 1_200
+
+
+def _llm_digest(groups: list[list[Any]]) -> str:
+    """可选：用 FAST_MODEL_* 为被压缩轮次生成“决策与进展”补充。未配置、关闭或任何失败都返回空串，调用方回退到规则摘要。"""
+    import hashlib
+    import os
+
+    from ..config import build_fast_model, has_fast_model_configured
+
+    if os.environ.get("CONTEXT_LLM_SUMMARY", "1").strip().lower() in {"0", "false", "off", "no"}:
+        return ""
+    if not has_fast_model_configured():
+        return ""
+    lines: list[str] = []
+    for message in (m for group in groups for m in group):
+        if isinstance(message, ToolMessage):
+            lines.append(f"[工具结果 {getattr(message, 'name', '')}] {_single_line_preview(message.content, 200)}")
+        elif isinstance(message, (HumanMessage, AIMessage)) and isinstance(message.content, str) and message.content.strip():
+            role = "用户" if isinstance(message, HumanMessage) else "助手"
+            lines.append(f"[{role}] {_single_line_preview(message.content, 400)}")
+    transcript = "\n".join(lines)[-12_000:]  # 偏向保留较近的内容
+    if not transcript:
+        return ""
+    key = hashlib.sha256(transcript.encode("utf-8")).hexdigest()
+    if key in _LLM_DIGEST_CACHE:  # 同一段历史每次模型调用都会触发压缩，必须缓存（含失败）
+        return _LLM_DIGEST_CACHE[key]
+    digest = ""
+    try:
+        reply = build_fast_model().invoke(
+            "下面是一段即将从上下文中移除的早期对话。请用不超过 400 字的简体中文要点概括："
+            "已做出的决策及原因、当前进展、未完成事项、被否决的方案。"
+            "只写对话中明确出现的事实，不要猜测；不要转述禁止/必须类约束。\n\n" + transcript
+        )
+        digest = str(getattr(reply, "content", "") or "").strip()[:LLM_DIGEST_MAX_CHARS]
+    except Exception:  # noqa: BLE001 - 摘要仅为增强，任何异常都不能影响主流程
+        digest = ""
+    if len(_LLM_DIGEST_CACHE) >= 32:
+        _LLM_DIGEST_CACHE.pop(next(iter(_LLM_DIGEST_CACHE)))
+    _LLM_DIGEST_CACHE[key] = digest
+    return digest
 
 
 def _compact_messages_for_budget(
@@ -411,13 +484,17 @@ def _compact_messages_for_budget(
     if split_index == 0:
         return messages
 
+    summary_text = _summarize_turn_groups(
+        groups[:split_index],
+        file_digests=file_digests,
+        stale_files=stale_files,
+        constraints=constraints,
+    )
+    digest = _llm_digest(groups[:split_index])
+    if digest:
+        summary_text += "\n【模型补充摘要（仅供参考，与用户约束冲突时以约束为准）】\n" + digest
     summary_message = HumanMessage(
-        content=_summarize_turn_groups(
-            groups[:split_index],
-            file_digests=file_digests,
-            stale_files=stale_files,
-            constraints=constraints,
-        ),
+        content=summary_text,
         name="context_summary",
     )
     return [summary_message, *(msg for group in kept_groups for msg in group)]

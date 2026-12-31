@@ -72,8 +72,10 @@
 清理模型输入，不代表删除历史记录。
 
 当前实现复用 LangChain 的 `ContextEditingMiddleware` 并结合 `ContextInjectionMiddleware` 的请求级历史预算压缩：
-1. `ContextEditingMiddleware`：模型消息超过约 24k tokens 时清理较旧的只读工具结果，仅保留最近一份；若这份结果使消息仍超过约 32k，则也清理它。清理后的工具调用和结果仍按 ID 配对，`write_todos` 及写入、命令、通知等副作用回执保留。
-2. 请求级历史摘要与预算（`agent/middleware/custom.py`）：若经过工具结果清理后，「系统提示词 + 对话消息」仍超过 `28k` 近似 tokens（`CONTEXT_INPUT_BUDGET`），`ContextInjectionMiddleware.wrap_model_call` 会在不修改 Checkpointer 原始历史的前提下，保留最近完整轮次（`RECENT_HISTORY_BUDGET = 12k`）及当前指令，并将更早轮次确定性压缩为带 `name="context_summary"` 的 `[历史对话摘要]` 消息（含轮次主题与 `write_todos`/副作用工具记录）。
+1. `ContextEditingMiddleware`：模型消息超过约 120k tokens 时清理较旧的只读工具结果，保留最近 8 份；仅当最新一份只读结果自身超过 60k 字符且总量超过 160k tokens 时才兜底清理它（阈值见 `agent/graph.py` 的 `CONTEXT_EDITING`；早期 12k/keep=1 会诱发重复读取死循环，已上调）。清理后的工具调用和结果仍按 ID 配对，`write_todos` 及写入、命令、通知等副作用回执保留。
+2. 请求级历史摘要与预算（`agent/middleware/custom.py`）：若经过工具结果清理后，「系统提示词 + 对话消息」仍超过 `256k` 近似 tokens（默认 `CONTEXT_INPUT_BUDGET=256000`，可在设置页调整），`ContextInjectionMiddleware.wrap_model_call` 会在不修改 Checkpointer 原始历史的前提下，保留最近完整轮次（`RECENT_HISTORY_BUDGET` 默认 `64k`）及当前指令，并将更早轮次确定性压缩为带 `name="context_summary"` 的 `[历史对话摘要]` 消息（含轮次主题与 `write_todos`/副作用工具记录）。摘要开头固定「必须继续遵守的用户约束」钉住区：从被压缩轮次的用户原话中按“不要/禁止/必须/只能/never/only”等关键词确定性提取（最多 10 条、每条 ≤160 字），不受 `summary_max_chars` 截断。
+
+可选模型补充摘要：配置 `FAST_MODEL_NAME` 后，压缩触发时由快速模型为被压缩轮次生成 ≤400 字「决策与进展」，附在规则摘要之后（`_llm_digest`，同一段历史按哈希缓存，含失败结果；`CONTEXT_LLM_SUMMARY=0` 可关闭）。未配置、超时或任何异常都回退为纯规则摘要，钉住区不受影响。该摘要的质量尚未在真实模型上评测。
 
 隔离上下文探针 `evals/run_context_baseline.py` 2026-12-07 复测结果为 3/3 通过：大工具输出清理（`7241` tokens）、80 轮长对话预算控制（由 `51048` 压缩至 `12444` tokens，`<= 32k`）与跨工作区记忆隔离均通过，原始 Checkpointer 消息完整保留。此探针使用离线假模型，后续仍需在真实模型任务基线上对照摘要后的任务质量与用量。
 

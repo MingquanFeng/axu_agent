@@ -121,7 +121,7 @@ def test_file_digest_stale_detection_and_cross_workspace_isolation(tmp_path):
     )
     assert "关键代码位置：records.py:5014" in summary
     assert "records.py[已变更，需重读]" in summary
-    assert "关键约束：先筛选后分页" in summary
+    assert "必须继续遵守的用户约束" in summary and "先筛选后分页" in summary
 
     captured_system: list[str] = []
 
@@ -223,3 +223,55 @@ def test_explore_codebase_returns_explainable_results_on_budget_cancel_and_permi
 
     monkeypatch.setattr(subagent_mod, "_build_explorer_agent", lambda: _raise_explorer(PermissionError("access denied")))
     assert "权限受限" in explore_codebase.invoke({"task": "全库扫描"})
+
+
+def test_summary_pins_user_constraints_beyond_char_limit():
+    from langchain_core.messages import AIMessage, HumanMessage
+    from agent.middleware.custom import _summarize_turn_groups
+
+    groups = [[HumanMessage(content="先看下项目。不要修改 data/ 目录下任何文件")]]
+    groups += [[HumanMessage(content=f"第{i}轮 " + "话题" * 40), AIMessage(content="ok")] for i in range(30)]
+    summary = _summarize_turn_groups(groups)
+    assert "必须继续遵守的用户约束" in summary
+    assert "不要修改 data/ 目录下任何文件" in summary
+
+
+def _long_history():
+    from langchain_core.messages import AIMessage, HumanMessage
+
+    msgs = []
+    for i in range(30):
+        msgs += [HumanMessage(content=f"第{i}轮 " + "背景" * 400), AIMessage(content="ok")]
+    return msgs
+
+
+def test_llm_digest_appended_and_falls_back_on_failure(monkeypatch):
+    from langchain_core.messages import SystemMessage
+    from agent import config
+    from agent.middleware import custom
+
+    class Fake:
+        calls = 0
+        def invoke(self, prompt):
+            Fake.calls += 1
+            if Fake.calls > 100:
+                raise RuntimeError("boom")
+            return type("R", (), {"content": "决策：采用方案A"})()
+
+    monkeypatch.setattr(config, "has_fast_model_configured", lambda: True)
+    monkeypatch.setattr(config, "build_fast_model", lambda: Fake())
+    custom._LLM_DIGEST_CACHE.clear()
+    msgs = _long_history()
+    out = custom._compact_messages_for_budget(msgs, SystemMessage(content="s"), budget=3000)
+    assert "决策：采用方案A" in out[0].content and "[历史对话摘要]" in out[0].content
+    custom._compact_messages_for_budget(msgs, SystemMessage(content="s"), budget=3000)
+    assert Fake.calls == 1  # 同一段历史命中缓存
+
+    class Boom:
+        def invoke(self, prompt):
+            raise RuntimeError("x")
+
+    monkeypatch.setattr(config, "build_fast_model", lambda: Boom())
+    custom._LLM_DIGEST_CACHE.clear()
+    out = custom._compact_messages_for_budget(msgs, SystemMessage(content="s"), budget=3000)
+    assert "[历史对话摘要]" in out[0].content and "模型补充摘要" not in out[0].content

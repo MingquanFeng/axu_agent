@@ -261,6 +261,17 @@ def test_tool_is_callable(tool, tmp_path, monkeypatch):
 
         monkeypatch.setattr(subagent_mod, "_build_reviewer_agent", lambda: _FakeReviewer())
         result = tool.invoke({"focus": "probe"})
+    elif tool.name in {"save_scheduled_task", "update_scheduled_task", "delete_scheduled_task", "run_scheduled_task"}:
+        # 定时任务变更工具必须带 name/cron 等必填参数；强制禁用调度器，只验证调用契约、不改真实任务。
+        monkeypatch.setenv("AXU_DISABLE_SCHEDULER", "1")
+        sched_args = {"name": "probe"}
+        if tool.name == "save_scheduled_task":
+            sched_args.update({"cron": "0 9 * * *", "instruction": "probe"})
+        if tool.name == "run_scheduled_task":
+            sched_args["runtime"] = SimpleNamespace(context=AgentContext(), tool_call_id="probe-schedule")
+            result = tool.func(**sched_args)
+        else:
+            result = tool.invoke(sched_args)
     elif tool.name in {"edit_file", "edit_files", "restore_file_backup"}:
         if tool.name == "edit_files":
             args["edits"] = [{"path": "probe.txt", "old_text": "hello", "new_text": "world"}]
@@ -702,6 +713,7 @@ def test_saved_memory_is_injected_only_into_current_model_request(tmp_path):
     (1, 16000, False),
 ])
 def test_long_document_context_clears_old_tools_without_changing_history(
+    small_context_limits,
     document_count, repetitions, keep_latest
 ):
     """多份长文档不撑爆模型输入；安全规则、当前步骤和原始检查点保留。"""
@@ -799,7 +811,7 @@ def test_oversized_latest_tool_edit_preserves_normal_read_in_heavy_write_thread(
     assert not (messages[-1].response_metadata or {}).get("context_editing", {}).get("cleared")
 
 
-def test_context_budget_summarizes_old_turns_without_mutating_checkpointer():
+def test_context_budget_summarizes_old_turns_without_mutating_checkpointer(small_context_limits):
     """长会话超出预算时仅压缩本次模型输入，保留系统规则、副作用线索与 Checkpointer 原文。"""
 
     class Capture(ToolCapableFakeModel):

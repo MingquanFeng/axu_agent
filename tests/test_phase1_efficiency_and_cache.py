@@ -62,7 +62,8 @@ def test_run_tool_routing_and_search_tools_append_only():
     light_tools = set(light_ctx.context_debug.get("tool_profile") and light_model.calls[0]["tool_names"] or [])
     assert light_ctx.context_debug["tool_profile"] == "lightweight"
     assert light_ctx.context_debug["tool_count"] < 25
-    assert light_ctx.context_debug["tool_schema_chars"] < 13_000
+    # 轻量档仍含 read_file/search_tools 等核心工具，随工具参数补充已增至约 13.3k，上限放宽到 14k 防止继续膨胀。
+    assert light_ctx.context_debug["tool_schema_chars"] < 14_000
     assert "code_outline" not in light_tools
     assert "ocr_document" not in light_tools
     assert "generate_chart" not in light_tools

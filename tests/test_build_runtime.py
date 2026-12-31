@@ -43,7 +43,8 @@ def test_build_pyinstaller_args_keeps_runtime_assets_and_excludes_heavy_deps():
     mod = _load_build_runtime()
     args = mod.build_pyinstaller_args(Path("/tmp/python"))
 
-    assert "--onefile" in args
+    assert "--onedir" in args  # 目录模式避免单文件每次启动自解压
+    assert "--onefile" not in args
     assert any("agent/skills" in item for item in args)
     assert "rfc3987_syntax" in args
     assert "langchain_deepseek" in args

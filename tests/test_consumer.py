@@ -224,18 +224,21 @@ const handler = html.slice(html.indexOf("function showEvent(event) {"),
 let activeRunId = "run-consumer", currentAssistantBubble = {};
 let state = "running", approvalsClosed = false, recoveryRequest = 0;
 const input = { disabled: true, focus() {} };
-const sendButton = { disabled: true, textContent: "运行中…" };
+const sendButton = { disabled: true, textContent: "运行中…", attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, classList: { toggle() {} } };
+let isTaskBusy = false, executionScopeSelect = null, executionModeSelect = null;
+function closeDirectoryMenu() {} function syncComposerPrimaryAction() {}
 const newChatButton = {}, workingDirectoryButton = {}, sidebarChooseDirectory = {};
-const cancelButton = { classList: { toggle() {} } };
-const pauseButton = { classList: { toggle() {} } };
-const document = { querySelectorAll() { return []; } };
+const cancelButton = { classList: { toggle() {} }, setAttribute() {} };
+const pauseButton = { classList: { toggle() {} }, setAttribute() {} };
+const document = { querySelectorAll() { return []; }, getElementById() { return null; }, querySelector() { return null; } };
 function addNotice() {}
+let queuedFollowups = []; function renderFollowupQueue() {}
 function closePendingApprovals() { approvalsClosed = true; }
 function finishToolRecordGroup() {}
 function finishCurrentTask(value) { state = value; }
 function loadSidebarThreads() {}
 eval(html.slice(html.indexOf("function setBusy(busy) {"),
-                html.indexOf("function scrollToBottom() {")));
+                html.indexOf("function scrollToBottom(")));
 eval(handler);
 const event = JSON.parse(fs.readFileSync(0, "utf8"));
 // 非终态警告不能打断正在运行的任务。
@@ -244,7 +247,8 @@ assert.equal(sendButton.disabled, true);
 assert.equal(activeRunId, "run-consumer");
 showEvent(event);
 assert.equal(sendButton.disabled, false);
-assert.equal(sendButton.textContent, "发送 ↑");
+// 发送按钮改为图标按钮（支持排队），终态后应恢复为“发送任务”而不是排队态。
+assert.equal(sendButton.attrs["aria-label"], "发送任务");
 assert.equal(input.disabled, false);
 assert.equal(activeRunId, null);
 assert.equal(state, "error");
@@ -507,6 +511,7 @@ const html = fs.readFileSync("desktop/web/workbench.js", "utf8");
 const handler = html.slice(html.indexOf("function showEvent(event) {"),
                            html.indexOf("function connect() {"));
 let activeRunId = "r", currentAssistantBubble = null, taskState = "running";
+let queuedFollowups = []; function renderFollowupQueue() {}
 let noticeLevel = "";
 const input = { focus() {} };
 function addMessage() {}
@@ -544,6 +549,7 @@ const extractSrc = html.slice(html.indexOf("function extractVerifiedReportPath(t
 const handler = html.slice(html.indexOf("function showEvent(event) {"),
                            html.indexOf("function connect() {"));
 let activeRunId = "r", currentAssistantBubble = null, taskState = "running";
+let queuedFollowups = []; function renderFollowupQueue() {}
 let noticeText = "", noticeLevel = "", locatedPath = "";
 const input = { focus() {} };
 function addMessage() {}
@@ -627,6 +633,7 @@ function scrollToBottom() {}
 function renderPlanPermissionPreview() {}
 function finishToolRecordGroup() {}
 function addNotice() {}
+let queuedFollowups = []; function renderFollowupQueue() {}
 function closePendingApprovals() {}
 function loadChecksForChat() {}
 function renderEngineeringVerify() {}
@@ -742,6 +749,7 @@ function setMessageContent(b, t) { b.textContent = t; }
 function scrollToBottom() {}
 function dismissApproval() {}
 function addNotice() {}
+let queuedFollowups = []; function renderFollowupQueue() {}
 function closePendingApprovals() {}
 function loadChecksForChat() {}
 function renderEngineeringVerify() {}
@@ -754,6 +762,7 @@ let currentTask = null;
 let pendingAutoApproveScopeVersion = null;
 let threadId = "t1";
 
+const ROSE_CURVE_PATH = "M0 0"; function inferThinkingPhase() { return "thinking"; }
 let activeRunId = "run-timeline";
 let currentAssistantBubble = null;
 const toolCards = new Map();

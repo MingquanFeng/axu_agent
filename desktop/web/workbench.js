@@ -2818,8 +2818,40 @@ function setBusy(busy) {
   renderFollowupQueue();
 }
 
-function scrollToBottom() {
-  messages.scrollTop = messages.scrollHeight;
+const scrollToBottomBtn = document.getElementById("scrollToBottomBtn");
+
+function syncScrollToBottomButton() {
+  if (!scrollToBottomBtn || !messages) return;
+  if (messages.classList?.contains?.("empty-state")) {
+    scrollToBottomBtn.hidden = true;
+    return;
+  }
+  const distanceFromBottom = messages.scrollHeight - messages.scrollTop - messages.clientHeight;
+  scrollToBottomBtn.hidden = !(distanceFromBottom > 120);
+}
+
+function scrollToBottom({ smooth = false } = {}) {
+  if (smooth && typeof messages.scrollTo === "function") {
+    messages.scrollTo({ top: messages.scrollHeight, behavior: "smooth" });
+  } else {
+    messages.scrollTop = messages.scrollHeight;
+  }
+  syncScrollToBottomButton();
+}
+
+if (typeof messages !== "undefined" && messages?.addEventListener) {
+  messages.addEventListener("scroll", syncScrollToBottomButton, { passive: true });
+}
+if (scrollToBottomBtn?.addEventListener) {
+  scrollToBottomBtn.addEventListener("click", () => scrollToBottom({ smooth: true }));
+}
+if (typeof MutationObserver !== "undefined" && messages) {
+  new MutationObserver(() => syncScrollToBottomButton()).observe(messages, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: ["class"],
+  });
 }
 
 async function launchTakeoverResume(run, { instruction = "", planTodos = null, planVersion = null, reauthorizePlan = false } = {}) {

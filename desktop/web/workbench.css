@@ -213,7 +213,7 @@ main.chat-app { width: min(920px, calc(100% - 36px)); height: calc(100vh - 100px
 .tool-record-meta { flex: 0 0 auto; color: #8b95a4; font: 11px var(--mono); }
 .tool-record-caret { flex: 0 0 auto; color: #8b95a4; font-size: 11px; transition: transform .15s ease; }
 .tool-record-group > details:not([open]) .tool-record-caret { transform: rotate(-90deg); }
-.tool-record-list { display: grid; gap: 4px; padding: 4px 4px 4px 12px; border-left: 1px solid #e6eaf1; margin-left: 4px; max-height: 240px; overflow-y: auto; overscroll-behavior: contain; }
+.tool-record-list { display: grid; gap: 4px; padding: 4px 4px 4px 12px; border-left: 1px solid #e6eaf1; margin-left: 4px; max-height: 240px; overflow-y: auto; overscroll-behavior: auto; }
 .timeline-note { padding: 4px 6px; color: #6c7789; font-size: 12px; line-height: 1.5; }
 .history-tool-item { padding: 5px 10px; border-left: 2px solid #d5dde9; margin: 1px 0; background: #f8fafc; border-radius: 6px; }
 .history-tool-summary { display: flex; align-items: center; gap: 8px; cursor: pointer; list-style: none; padding: 2px 0; }
@@ -1345,8 +1345,39 @@ html[data-theme="dark"] .takeover-warning { background: #2b1d24; border-color: #
 .context-popover-meta { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 11px; color: var(--muted); }
 
 /* Antigravity / Claude 极净质感输入框与合并权限浮层 */
-.composer-wrap { width: 100%; margin: 0; border-top: 0; background: transparent; padding: 10px clamp(16px, 2.5vw, 32px) 16px; }
-.composer-wrap > * { width: min(760px, 100%); margin-left: auto; margin-right: auto; }
+.composer-wrap { position: relative; width: 100%; margin: 0; border-top: 0; background: transparent; padding: 10px clamp(16px, 2.5vw, 32px) 16px; }
+.scroll-to-bottom-btn {
+  position: absolute;
+  right: clamp(20px, 3vw, 36px);
+  top: -42px;
+  z-index: 6;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid #d7deea;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.94);
+  color: #344054;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.12);
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+  transition: transform .15s ease, background .15s ease, box-shadow .15s ease;
+}
+.scroll-to-bottom-btn[hidden] { display: none; }
+.scroll-to-bottom-btn:hover { background: #ffffff; transform: translateY(-1px); box-shadow: 0 6px 18px rgba(15, 23, 42, 0.16); }
+.scroll-to-bottom-btn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.chat-panel:has(.messages.empty-state) .scroll-to-bottom-btn { display: none; }
+html[data-theme="dark"] .scroll-to-bottom-btn {
+  border-color: #33435c;
+  background: rgba(26, 36, 52, 0.92);
+  color: #e2e8f0;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+html[data-theme="dark"] .scroll-to-bottom-btn:hover { background: rgba(34, 47, 68, 0.98); }
+.composer-wrap > :not(.scroll-to-bottom-btn) { width: min(760px, 100%); margin-left: auto; margin-right: auto; }
 @media (max-width: 700px) {
   .composer-wrap { width: 100%; padding: var(--sp-2) var(--sp-3) var(--sp-3); }
 }

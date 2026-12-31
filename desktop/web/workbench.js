@@ -3455,24 +3455,35 @@ function addNotice(text, tone = "info") {
   return notice;
 }
 
+const ROSE_CURVE_PATH = "M 12.00,2.40 L 12.31,2.45 L 12.62,2.60 L 12.90,2.86 L 13.16,3.21 L 13.38,3.65 L 13.56,4.17 L 13.69,4.77 L 13.76,5.44 L 13.77,6.17 L 13.71,6.95 L 13.59,7.76 L 13.41,8.61 L 13.15,9.46 L 12.83,10.32 L 12.44,11.17 L 12.00,12.00 L 11.50,12.80 L 10.96,13.56 L 10.38,14.27 L 9.76,14.91 L 9.13,15.50 L 8.48,16.01 L 7.84,16.45 L 7.20,16.80 L 6.58,17.07 L 6.00,17.26 L 5.46,17.37 L 4.96,17.40 L 4.53,17.35 L 4.17,17.23 L 3.89,17.05 L 3.69,16.80 L 3.57,16.50 L 3.56,16.16 L 3.63,15.79 L 3.81,15.39 L 4.08,14.98 L 4.44,14.57 L 4.90,14.15 L 5.44,13.76 L 6.07,13.38 L 6.77,13.04 L 7.54,12.74 L 8.36,12.48 L 9.23,12.27 L 10.13,12.12 L 11.06,12.03 L 12.00,12.00 L 12.94,12.03 L 13.87,12.12 L 14.77,12.27 L 15.64,12.48 L 16.46,12.74 L 17.23,13.04 L 17.93,13.38 L 18.56,13.76 L 19.10,14.15 L 19.56,14.57 L 19.92,14.98 L 20.19,15.39 L 20.37,15.79 L 20.44,16.16 L 20.43,16.50 L 20.31,16.80 L 20.11,17.05 L 19.83,17.23 L 19.47,17.35 L 19.04,17.40 L 18.54,17.37 L 18.00,17.26 L 17.42,17.07 L 16.80,16.80 L 16.16,16.45 L 15.52,16.01 L 14.87,15.50 L 14.24,14.91 L 13.62,14.27 L 13.04,13.56 L 12.50,12.80 L 12.00,12.00 L 11.56,11.17 L 11.17,10.32 L 10.85,9.46 L 10.59,8.61 L 10.41,7.76 L 10.29,6.95 L 10.23,6.17 L 10.24,5.44 L 10.31,4.77 L 10.44,4.17 L 10.62,3.65 L 10.84,3.21 L 11.10,2.86 L 11.38,2.60 L 11.69,2.45 Z";
+
+function inferThinkingPhase(label) {
+  if (!label || label.includes("思考")) return "thinking";
+  if (label.includes("输出")) return "output";
+  return "working";
+}
+
 function updateLiveThinking(label = "正在思考下一步…") {
   if (!liveThinkingEl) {
     liveThinkingEl = document.createElement("div");
     liveThinkingEl.className = "live-thinking-indicator";
-    const dots = document.createElement("span");
-    dots.className = "live-thinking-dots";
-    dots.setAttribute("aria-hidden", "true");
-    dots.innerHTML = "<span></span><span></span><span></span>";
+    const rose = document.createElement("span");
+    rose.className = "live-thinking-rose";
+    rose.setAttribute("aria-hidden", "true");
+    rose.innerHTML = `<svg viewBox="0 0 24 24"><path class="rose-track" d="${ROSE_CURVE_PATH}"/><path class="rose-trail" pathLength="100" d="${ROSE_CURVE_PATH}"/></svg>`;
     const textEl = document.createElement("span");
     textEl.className = "live-thinking-text";
     const timeEl = document.createElement("span");
     timeEl.className = "live-thinking-time";
-    liveThinkingEl.append(dots, textEl, timeEl);
+    liveThinkingEl.append(rose, textEl, timeEl);
     liveThinkingEl._textEl = textEl;
     liveThinkingEl._timeEl = timeEl;
     if (!Number.isFinite(liveThinkingStartedAt) || liveThinkingStartedAt <= 0) {
       liveThinkingStartedAt = Date.now();
     }
+  }
+  if (typeof liveThinkingEl.setAttribute === "function") {
+    liveThinkingEl.setAttribute("data-phase", inferThinkingPhase(label));
   }
   if (liveThinkingEl._textEl) liveThinkingEl._textEl.textContent = label;
   const refreshTime = () => {

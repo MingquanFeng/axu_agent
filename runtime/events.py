@@ -346,6 +346,19 @@ class ExperienceSuggestion(BaseEvent):
     suggestion: str = ""
 
 
+class MultiAgentUpdate(BaseEvent):
+    """Phase C：并行多 Agent 编排实时协作轨迹事件。"""
+
+    type: Literal["multi_agent.update"] = "multi_agent.update"
+    batch_id: str = ""
+    status: str = "running"
+    total_duration_ms: int | None = None
+    total_tokens: int | None = None
+    workers: list[dict[str, Any]] = Field(default_factory=list)
+    conflicts: list[dict[str, Any]] = Field(default_factory=list)
+    merged_files: list[str] = Field(default_factory=list)
+
+
 class RunError(BaseEvent):
     """任务异常。消费循环抛异常时发（模型调用失败、图崩溃等）。"""
 
@@ -385,6 +398,7 @@ EVENT_CLASSES: dict[str, type[BaseEvent]] = {
     "model.gate_retry": ModelGateRetry,
     "context.usage": ContextUsage,
     "experience.suggestion": ExperienceSuggestion,
+    "multi_agent.update": MultiAgentUpdate,
 }
 
 

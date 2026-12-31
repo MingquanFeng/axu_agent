@@ -384,7 +384,7 @@
         </div>
       </div>
     </section>
-    <section class="setup-card" id="setupCard" data-open="true" aria-labelledby="setupTitle">
+    <section class="setup-card" id="setupCard" data-open="false" aria-labelledby="setupTitle">
       <div class="setup-heading">
         <h1 id="setupTitle">连接本机 Agent 服务</h1>
         <button class="settings-dismiss" id="closeServiceSettings" type="button" hidden>完成</button>
@@ -1176,6 +1176,10 @@
 
       if (frameLoaded && currentOrigin === origin) {
         requestWorkbenchReconnect(id);
+      } else if (frameLoaded && managed && !currentOrigin) {
+        currentOrigin = origin;
+        serviceLabel.textContent = `· ${origin}`;
+        requestWorkbenchReconnect(id);
       } else {
         if (frameLoaded && currentOrigin !== origin && !managed) {
           const switchConfirmed = window.confirm("切换服务会断开当前工作台连接，可能取消正在执行的任务。是否继续？");
@@ -1226,8 +1230,10 @@
         frame.src = "./workbench.html";
       }
       serviceLabel.textContent = `· ${origin}`;
-      if (!frameLoaded) workspace.dataset.mode = "loading";
-      showSettings(true);
+      if (!frameLoaded) {
+        workspace.dataset.mode = "loading";
+        showSettings(true);
+      }
       // 重连的确认事件或首次载入事件会清除按钮的忙碌状态。
     }
 
@@ -1410,10 +1416,18 @@
         frameLoaded = true;
         frame.hidden = false;
         updateSettingsEntry();
-        setConnection("connecting", "正在连接 Agent", currentOrigin);
-        setStatus("", "工作台已载入，正在建立 Agent 连接…");
-        showSettings(false);
-        requestWorkbenchReconnect(++attemptId);
+        if (currentOrigin) {
+          setConnection("connecting", "正在连接 Agent", currentOrigin);
+          setStatus("", "工作台已载入，正在建立 Agent 连接…");
+          showSettings(false);
+          requestWorkbenchReconnect(++attemptId);
+        } else {
+          // Phase D: UI 秒开，sidecar 正在后台异步预热
+          setConnection("connecting", "正在后台预热本机引擎…");
+          setStatus("", "工作台已就绪，正在后台预热本机引擎…");
+          showSettings(false);
+          if (workspace.dataset.mode === "loading") finishLaunch();
+        }
       } else if (message?.type === "axu-agent.workbench.connection") {
         setConnection(message.state, message.label || "Agent 状态已更新", currentOrigin);
         if (message.state === "connected") {
@@ -1817,6 +1831,11 @@
         connectButton.disabled = true;
         setStatus("connecting", "正在启动桌面托管的 Agent 服务…");
         setConnection("connecting", "正在启动本机服务");
+        // Phase D: 立即预加载内置工作台，实现 UI 秒开（<1.5s），Python sidecar 后台异步预热
+        if (!frameLoaded && !frame.getAttribute("src")) {
+          frame.hidden = false;
+          frame.src = "./workbench.html";
+        }
         try {
           await waitForManagedRuntime();
         } catch (error) {

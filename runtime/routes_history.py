@@ -316,6 +316,8 @@ def preview_artifact(path: str = Query(..., min_length=1, max_length=512)) -> di
             kind, raw = "json", files_mod.read_json.func(rel)
         elif suffix in {".md", ".markdown"}:
             kind, raw = "markdown", files_mod.read_file.func(rel, limit=400)
+        elif suffix in {".html", ".htm"}:
+            kind, raw = "html", files_mod.read_file.func(rel, limit=800)
         else:
             kind, raw = "text", files_mod.read_file.func(rel, limit=400)
 
@@ -384,6 +386,27 @@ def upload_workspace_file(payload: WorkspaceUploadRequest) -> dict:
         "relative_path": target.relative_to(root).as_posix(),
         "size_bytes": len(raw_bytes),
     }
+
+
+class DemoPlaygroundInitRequest(BaseModel):
+    """初始化演示样本目录请求体。"""
+
+    reset: bool = False
+    in_current_workspace: bool = False
+
+
+@router.post("/workspace/demo-playground/init")
+def init_workspace_demo_playground(payload: DemoPlaygroundInitRequest | None = None) -> dict:
+    """一键在 ~/Documents/AXU/demo-playground/（或当前工作区 demo-playground/）初始化演示样本。"""
+    from agent.demo_playground import DEFAULT_DEMO_ROOT, init_demo_playground
+    from runtime import server as server_mod
+
+    body = payload or DemoPlaygroundInitRequest()
+    if body.in_current_workspace:
+        target = current_workspace(server_mod.DATA_DIR).resolve() / "demo-playground"
+    else:
+        target = DEFAULT_DEMO_ROOT
+    return init_demo_playground(target, reset=body.reset)
 
 
 @router.get("/capabilities")
@@ -539,6 +562,84 @@ def get_run_context(run_id: str, scope: HistoryScope = "current") -> dict:
         "run_id": run_id,
         "context_debug": store.get_run_context_debug(run_id, workspace=workspace),
     }
+
+
+class RunRollbackRequest(BaseModel):
+    """Run 级文件变更一键回滚请求体。"""
+
+    paths: list[str] | None = None
+    force: bool = False
+
+
+@router.get("/runs/{run_id}/diff")
+def get_run_diff(run_id: str, scope: HistoryScope = "current") -> dict:
+    """返回指定 run 期间所有新建/修改/删除文件的 Unified Diff 与统计。"""
+    from runtime import server as server_mod
+
+    workspace = _history_workspace(scope)
+    store = server_mod.app.state.runtime_store
+    run = store.get_run(run_id, workspace=workspace)
+    if run is None:
+        raise HTTPException(status_code=404, detail="此范围内没有该运行记录")
+    ws_filter = workspace if workspace is not None else run.get("workspace")
+    rows = store.list_run_file_snapshots(run_id, workspace=ws_filter or None)
+    files = []
+    total_additions = 0
+    total_deletions = 0
+    for row in rows:
+        if row["kind"] == "unchanged":
+            continue
+        adds = int(row.get("additions") or 0)
+        dels = int(row.get("deletions") or 0)
+        total_additions += adds
+        total_deletions += dels
+        files.append({
+            "path": row["path"],
+            "kind": row["kind"],
+            "additions": adds,
+            "deletions": dels,
+            "diff": row.get("diff") or "",
+            "existed_before": bool(row.get("existed_before")),
+            "rolled_back_at": row.get("rolled_back_at"),
+            "can_rollback": row.get("rolled_back_at") is None,
+        })
+    return {
+        "run_id": run_id,
+        "workspace": ws_filter or "",
+        "changed_count": len(files),
+        "total_additions": total_additions,
+        "total_deletions": total_deletions,
+        "files": files,
+    }
+
+
+@router.post("/runs/{run_id}/rollback")
+def rollback_run_diff(
+    run_id: str,
+    payload: RunRollbackRequest | None = None,
+    scope: HistoryScope = "current",
+) -> dict:
+    """一键安全回滚本轮全部或指定文件变更，默认校验磁盘冲突。"""
+    from agent.run_snapshots import rollback_run_snapshots
+    from runtime import server as server_mod
+
+    workspace = _history_workspace(scope)
+    store = server_mod.app.state.runtime_store
+    run = store.get_run(run_id, workspace=workspace)
+    if run is None:
+        raise HTTPException(status_code=404, detail="此范围内没有该运行记录")
+    target_ws = workspace
+    if not target_ws:
+        snaps = store.list_run_file_snapshots(run_id)
+        target_ws = snaps[0]["workspace"] if snaps else str(current_workspace(server_mod.DATA_DIR))
+    body = payload or RunRollbackRequest()
+    return rollback_run_snapshots(
+        store=store,
+        run_id=run_id,
+        workspace=target_ws,
+        paths=body.paths,
+        force=body.force,
+    )
 
 
 @router.get("/runs/{run_id}/takeover")

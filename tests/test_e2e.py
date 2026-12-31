@@ -252,6 +252,8 @@ def test_tool_is_callable(tool, tmp_path, monkeypatch):
         result = tool.invoke({"action": "list"})
     elif tool.name == "explore_codebase":
         result = tool.invoke({"task": ""})
+    elif tool.name == "dispatch_parallel_subtasks":
+        result = tool.invoke({"subtasks": []})
     elif tool.name == "review_changes":
         import agent.tools.subagent as subagent_mod
 

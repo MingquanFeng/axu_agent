@@ -1055,50 +1055,104 @@ function ensureInlineTodoCard(runId) {
   const root = document.createElement("section");
   root.className = "execution-todo-inline";
   root.dataset.state = "running";
+  root.dataset.open = "true";
 
-  const details = document.createElement("details");
-  details.open = true;
+  const shell = document.createElement("div");
+  shell.className = "execution-todo-shell";
 
-  const summary = document.createElement("summary");
-  const dot = document.createElement("span");
-  dot.className = "execution-todo-inline-dot";
-  dot.setAttribute("aria-hidden", "true");
+  const head = document.createElement("div");
+  head.className = "execution-todo-head";
+
+  const toggleBtn = document.createElement("button");
+  toggleBtn.type = "button";
+  toggleBtn.className = "execution-todo-toggle";
+  toggleBtn.setAttribute("aria-expanded", "true");
+
+  const ringWrap = document.createElement("span");
+  ringWrap.innerHTML = `<svg class="execution-todo-ring" viewBox="0 0 16 16" aria-hidden="true"><circle class="execution-todo-ring-track" cx="8" cy="8" r="6.2"/><circle class="execution-todo-ring-fill" cx="8" cy="8" r="6.2" stroke-dasharray="38.96" stroke-dashoffset="38.96"/></svg>`;
+  const ringFill = ringWrap.querySelector(".execution-todo-ring-fill");
+
   const title = document.createElement("span");
   title.className = "execution-todo-inline-title";
-  title.textContent = "本轮执行清单";
+  title.textContent = "执行清单";
+
   const meta = document.createElement("span");
   meta.className = "execution-todo-inline-meta";
+
   const caret = document.createElement("span");
   caret.className = "execution-todo-inline-caret";
   caret.setAttribute("aria-hidden", "true");
-  caret.textContent = "▸";
-  summary.append(dot, title, meta, caret);
+  caret.innerHTML = `<svg viewBox="0 0 16 16" fill="none"><path d="m4 6 4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+
+  toggleBtn.append(ringWrap.firstElementChild, title, meta, caret);
+
+  const permBadge = document.createElement("button");
+  permBadge.type = "button";
+  permBadge.className = "plan-perm-badge";
+  permBadge.hidden = true;
+  permBadge.setAttribute("aria-expanded", "false");
+  permBadge.innerHTML = `<svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 1.8 3 3.8v4c0 3 2.1 5.3 5 6.4 2.9-1.1 5-3.4 5-6.4v-4L8 1.8Z" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/></svg><span class="plan-perm-badge-label">权限预览</span>`;
+  const permBadgeLabel = permBadge.querySelector(".plan-perm-badge-label");
+
+  head.append(toggleBtn, permBadge);
+
+  const permDrawer = document.createElement("div");
+  permDrawer.className = "plan-permission-drawer";
+  permDrawer.hidden = true;
+  const permDrawerHead = document.createElement("div");
+  permDrawerHead.className = "plan-permission-drawer-head";
+  const permDrawerTitle = document.createElement("span");
+  permDrawerTitle.className = "plan-permission-drawer-title";
+  permDrawerTitle.textContent = "计划权限范围";
+  const permDrawerActions = document.createElement("div");
+  permDrawerActions.className = "plan-permission-drawer-actions";
+  permDrawerHead.append(permDrawerTitle, permDrawerActions);
+  const previewContent = document.createElement("pre");
+  permDrawer.append(permDrawerHead, previewContent);
 
   const body = document.createElement("div");
   body.className = "execution-todo-inline-body";
-
-  const preview = document.createElement("details");
-  preview.className = "plan-permission-preview";
-  preview.hidden = true;
-  const previewSummary = document.createElement("summary");
-  previewSummary.textContent = "权限预览";
-  const previewContent = document.createElement("pre");
-  preview.append(previewSummary, previewContent);
 
   const list = document.createElement("ul");
   list.className = "execution-todo-list";
   list.setAttribute("aria-live", "polite");
   list.setAttribute("aria-relevant", "additions text");
 
-  body.append(preview, list);
-  details.append(summary, body);
-  root.append(details);
+  body.append(list);
+  shell.append(head, permDrawer, body);
+  root.append(shell);
 
-  card = { key, root, details, meta, list, preview, previewSummary, previewContent, userToggled: false, hadActive: false };
-  details.addEventListener("toggle", () => {
-    if (card.programmaticToggle) return;
+  card = {
+    key,
+    root,
+    toggleBtn,
+    ringFill,
+    title,
+    meta,
+    body,
+    list,
+    permBadge,
+    permBadgeLabel,
+    permDrawer,
+    permDrawerTitle,
+    permDrawerActions,
+    previewContent,
+    userToggled: false,
+    hadActive: false,
+  };
+
+  toggleBtn.addEventListener("click", () => {
     card.userToggled = true;
+    const nextOpen = card.root.dataset.open !== "true";
+    setInlineTodoOpen(card, nextOpen);
   });
+
+  permBadge.addEventListener("click", () => {
+    const next = card.permDrawer.hidden;
+    card.permDrawer.hidden = !next;
+    card.permBadge.setAttribute("aria-expanded", next ? "true" : "false");
+  });
+
   inlineTodoCards.set(key, card);
 
   const welcome = $("#welcome");
@@ -1123,9 +1177,10 @@ function ensureInlineTodoCard(runId) {
 
 function setInlineTodoOpen(card, open) {
   if (!card) return;
-  card.programmaticToggle = true;
-  card.details.open = Boolean(open);
-  card.programmaticToggle = false;
+  const isOpen = Boolean(open);
+  card.root.dataset.open = isOpen ? "true" : "false";
+  card.body.hidden = !isOpen;
+  card.toggleBtn?.setAttribute("aria-expanded", isOpen ? "true" : "false");
 }
 
 function renderPlanPermissionPreview(preview, runId = activeRunId) {
@@ -1134,8 +1189,9 @@ function renderPlanPermissionPreview(preview, runId = activeRunId) {
   if (!preview || typeof preview !== "object" || !Number.isInteger(preview.scope_version)) {
     currentPlanPermissionPreview = null;
     if (card) {
-      card.preview.querySelectorAll(".plan-approve-btn, .plan-revoke-btn").forEach((button) => button.remove());
-      card.preview.hidden = true;
+      card.permDrawerActions.replaceChildren();
+      card.permBadge.hidden = true;
+      card.permDrawer.hidden = true;
       card.previewContent.textContent = "";
     }
     return;
@@ -1163,7 +1219,10 @@ function renderPlanPermissionPreview(preview, runId = activeRunId) {
   const statusLabel = preview.delivery_blocked
     ? "禁止交付"
     : (preview.revoked ? "已撤销" : (preview.approved ? "已授权" : "待授权"));
-  card.previewSummary.textContent = `权限预览 · 范围 v${preview.scope_version} · ${statusLabel}`;
+  card.permBadgeLabel.textContent = `范围 v${preview.scope_version} · ${statusLabel}`;
+  card.permBadge.dataset.approved = preview.approved && !preview.revoked ? "true" : "false";
+  card.permBadge.dataset.blocked = preview.delivery_blocked ? "true" : "false";
+  card.permDrawerTitle.textContent = `计划权限范围 v${preview.scope_version} · ${statusLabel}`;
   const lines = [
     `拟写入路径：${values(preview.write_paths)}`,
     `测试脚本：${commands(preview.test_scripts)}`,
@@ -1212,9 +1271,7 @@ function renderPlanPermissionPreview(preview, runId = activeRunId) {
     lines.push("隔离模式：当前平台无 OS 进程沙箱，已停用隔离副本与计划自动放行，所有文件写入与命令均在当前工作区按逐次人工审批执行。");
   }
   card.previewContent.textContent = lines.join("\n");
-  for (const existingBtn of card.preview.querySelectorAll(".plan-approve-btn, .plan-revoke-btn")) {
-    existingBtn.remove();
-  }
+  card.permDrawerActions.replaceChildren();
   if (activeRunId && preview.approved && !preview.revoked) {
     const revokeBtn = document.createElement("button");
     revokeBtn.type = "button";
@@ -1223,7 +1280,7 @@ function renderPlanPermissionPreview(preview, runId = activeRunId) {
     revokeBtn.addEventListener("click", () => {
       sendPlanRevoke("用户在工作台撤销开发计划授权");
     });
-    card.preview.append(revokeBtn);
+    card.permDrawerActions.append(revokeBtn);
   } else if (
     preview.os_sandbox_supported !== false
     && !preview.approved
@@ -1238,9 +1295,9 @@ function renderPlanPermissionPreview(preview, runId = activeRunId) {
     approveBtn.addEventListener("click", () => {
       sendPlanApprove(preview.scope_version);
     });
-    card.preview.append(approveBtn);
+    card.permDrawerActions.append(approveBtn);
   }
-  card.preview.hidden = false;
+  card.permBadge.hidden = false;
 }
 
 function renderExecutionTodos(todos, planVersion = currentPlanVersion, runId = activeRunId) {
@@ -1281,11 +1338,27 @@ function renderExecutionTodos(todos, planVersion = currentPlanVersion, runId = a
   }
 
   const completed = executionTodos.filter((todo) => todo.status === "completed").length;
-  const inProgress = executionTodos.filter((todo) => todo.status === "in_progress").length;
   const skipped = executionTodos.filter((todo) => todo.status === "skipped").length;
-  card.meta.textContent = `${completed}/${executionTodos.length} 已完成${inProgress ? ` · ${inProgress} 项进行中` : ""}${failed ? ` · ${failed} 项失败` : ""}${skipped ? ` · ${skipped} 项跳过` : ""}`;
+  const activeItem = executionTodos.find((t) => t.status === "in_progress") || executionTodos.find((t) => t.status === "failed");
+  if (card.title) {
+    card.title.textContent = (!hasActive && !failed)
+      ? "全部步骤已完成"
+      : (activeItem ? activeItem.content : "执行清单");
+  }
+  card.meta.textContent = `${completed}/${executionTodos.length}${failed ? ` · ${failed} 失败` : ""}${skipped ? ` · ${skipped} 跳过` : ""}`;
+  if (card.ringFill) {
+    const circ = 38.96;
+    const ratio = executionTodos.length ? (completed / executionTodos.length) : 0;
+    card.ringFill.setAttribute("stroke-dashoffset", (circ * (1 - ratio)).toFixed(2));
+  }
 
-  const marks = { pending: "·", in_progress: "↗", completed: "✓", failed: "!", skipped: "–" };
+  const markIcons = {
+    pending: '<svg viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="5.5" stroke="currentColor" stroke-width="1.35" opacity="0.5"/></svg>',
+    in_progress: '<svg viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="5.8" stroke="currentColor" stroke-width="1.6" opacity="0.22"/><path d="M8 2.2a5.8 5.8 0 0 1 5.8 5.8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
+    completed: '<svg viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="6.5" fill="currentColor"/><path d="M5.2 8.1 7.1 10l3.7-3.9" stroke="#fff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    failed: '<svg viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="6.5" fill="currentColor"/><path d="M8 4.8v3.7M8 10.8h.01" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/></svg>',
+    skipped: '<svg viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="5.5" stroke="currentColor" stroke-width="1.35" opacity="0.5"/><path d="M5.5 8h5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>',
+  };
   for (const todo of executionTodos) {
     const item = document.createElement("li");
     item.className = "execution-todo";
@@ -1293,7 +1366,7 @@ function renderExecutionTodos(todos, planVersion = currentPlanVersion, runId = a
     const mark = document.createElement("span");
     mark.className = "execution-todo-mark";
     mark.setAttribute("aria-hidden", "true");
-    mark.textContent = marks[todo.status];
+    mark.innerHTML = markIcons[todo.status] || markIcons.pending;
     const copy = document.createElement("span");
     copy.className = "execution-todo-copy";
     const content = document.createElement("span");
@@ -1796,6 +1869,18 @@ async function loadSidebarThreads({ reset = true, silent = false } = {}) {
     sidebarHasMoreThreads = hasMore;
     const visibleThreads = payload.threads.slice(0, sidebarThreadLimit);
     sidebarThreadList.replaceChildren(...visibleThreads.map(renderSidebarThread));
+    try {
+      const compact = visibleThreads.map((t) => ({
+        thread_id: t.thread_id,
+        title: t.title,
+        preview: t.preview,
+        updated_at: t.updated_at,
+        pinned: Boolean(t.pinned),
+      }));
+      window.localStorage.setItem("axu.sidebarThreadsCache.v1", JSON.stringify(compact));
+    } catch {
+      // 忽略存储配额限制
+    }
     if (threadId) {
       const matchedThread = payload.threads.find((item) => item && item.thread_id === threadId);
       if (matchedThread && typeof matchedThread.title === "string" && matchedThread.title.trim()) {
@@ -3551,18 +3636,58 @@ function addMessage(role, label, text = "", attachments = []) {
   }
   setMessageContent(bubble, displayText, role === "assistant" && label === "Agent");
   if (role === "user") {
-    const editBtn = document.createElement("button");
-    editBtn.type = "button";
-    editBtn.className = "msg-edit-btn";
-    editBtn.textContent = "编辑重发";
-    editBtn.addEventListener("click", () => {
-      input.value = displayText || text;
-      input.focus();
-    });
-    caption.append(editBtn);
-    content.append(caption);
     appendUserAttachmentGallery(content, displayAttachments);
     if (displayText) content.append(bubble);
+    const actions = document.createElement("div");
+    actions.className = "user-msg-actions";
+
+    const copySvg = `<svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><rect x="5.5" y="5.5" width="7.5" height="7.5" rx="1.5" stroke="currentColor" stroke-width="1.35"/><path d="M10.5 5.5V4a1.5 1.5 0 0 0-1.5-1.5H4A1.5 1.5 0 0 0 2.5 4v5A1.5 1.5 0 0 0 4 10.5h1.5" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/></svg>`;
+    const copiedSvg = `<svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 4.8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+    const copyBtn = document.createElement("button");
+    copyBtn.type = "button";
+    copyBtn.className = "msg-icon-btn msg-copy-btn";
+    copyBtn.setAttribute("aria-label", "复制");
+    copyBtn.title = "复制";
+    copyBtn.innerHTML = copySvg;
+    copyBtn.addEventListener("click", async () => {
+      const value = displayText || text;
+      try {
+        await navigator.clipboard.writeText(value);
+      } catch {
+        const ta = document.createElement("textarea");
+        ta.value = value;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.append(ta);
+        ta.select();
+        try { document.execCommand("copy"); } catch { /* ignore */ }
+        ta.remove();
+      }
+      copyBtn.dataset.copied = "true";
+      copyBtn.innerHTML = copiedSvg;
+      copyBtn.title = "已复制";
+      clearTimeout(Number(copyBtn.dataset.timer || 0));
+      copyBtn.dataset.timer = String(setTimeout(() => {
+        copyBtn.dataset.copied = "false";
+        copyBtn.innerHTML = copySvg;
+        copyBtn.title = "复制";
+      }, 1500));
+    });
+
+    const editBtn = document.createElement("button");
+    editBtn.type = "button";
+    editBtn.className = "msg-icon-btn msg-edit-btn";
+    editBtn.setAttribute("aria-label", "编辑重发");
+    editBtn.title = "编辑重发";
+    editBtn.innerHTML = `<svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M11.4 2.6a1.4 1.4 0 0 1 2 2l-7.2 7.2-2.7.7.7-2.7 7.2-7.2Z" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+    editBtn.addEventListener("click", () => {
+      input.value = displayText || text;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.focus();
+    });
+
+    actions.append(copyBtn, editBtn);
+    content.append(actions);
   } else {
     content.append(caption, bubble);
   }
@@ -4333,6 +4458,8 @@ function showEvent(event) {
     updateContextUsageWidget(event);
   } else if (event.type === "experience.suggestion") {
     if (typeof renderExperienceSuggestionCard === "function") renderExperienceSuggestionCard(event);
+  } else if (event.type === "multi_agent.update") {
+    if (typeof renderMultiAgentCard === "function") renderMultiAgentCard(event);
   } else if (event.type === "model.text") {
     const chunk = event.text || "";
     if (!currentAssistantBubble && !chunk.trim()) return;
@@ -4422,14 +4549,16 @@ function showEvent(event) {
       card.details.append(body);
     }
     dismissApproval(event);
-    if (event.type === "tool.end" && ["edit_file", "edit_files", "write_file", "append_file", "save_json", "restore_file_backup"].includes(event.name)) {
+    if (event.type === "tool.end" && ["edit_file", "edit_files", "write_file", "append_file", "save_json", "restore_file_backup", "delete_file", "generate_chart"].includes(event.name)) {
       const cached = engineeringState.previewCache.get(event.call_id);
       const backupIds = Array.isArray(event.backup_ids) ? event.backup_ids : [];
+      const touchedPaths = [];
       if (event.name === "edit_files") {
         const fileEntries = Array.isArray(cached?.files) ? cached.files : (Array.isArray(card?.args?.edits) ? card.args.edits : []);
         fileEntries.forEach((entry, idx) => {
           const filePath = entry?.path;
           if (!filePath || isReproScriptPath(filePath)) return;
+          touchedPaths.push(filePath);
           const itemBackups = backupIds.length === fileEntries.length ? [backupIds[idx]] : backupIds;
           engineeringState.files.set(filePath, {
             path: filePath,
@@ -4440,8 +4569,9 @@ function showEvent(event) {
           });
         });
       } else {
-        const filePath = cached?.path || card?.args?.path;
+        const filePath = cached?.path || card?.args?.path || card?.args?.output_path;
         if (filePath && !isReproScriptPath(filePath)) {
+          touchedPaths.push(filePath);
           engineeringState.files.set(filePath, {
             path: filePath,
             backupIds,
@@ -4452,6 +4582,15 @@ function showEvent(event) {
         }
       }
       renderEngineeringVerify();
+      if (typeof loadRunDiff === "function" && (event.run_id || activeRunId)) {
+        void loadRunDiff(event.run_id || activeRunId);
+      }
+      if (event.name !== "delete_file" && typeof maybeAutoOpenLiveCanvas === "function") {
+        const canvasCandidate = touchedPaths.find((p) => /\.(md|markdown|svg|html|htm|csv)$/i.test(p));
+        if (canvasCandidate) {
+          void maybeAutoOpenLiveCanvas(canvasCandidate);
+        }
+      }
     } else if (event.name === "run_command") {
       const cmdResult = event.command_result || {};
       const argv = Array.isArray(card?.args?.argv) ? card.args.argv : [];
@@ -7748,3 +7887,602 @@ confirmAllowAllButton?.addEventListener("click", () => {
 });
 
 restoreFollowupQueue(threadId);
+
+// ============================================================
+// Phase A: 右侧双标签工作区（变更 Diff + 一键回滚 + 实时画布）
+// ============================================================
+const railTabDiff = $("#railTabDiff");
+const railTabCanvas = $("#railTabCanvas");
+const railPaneDiff = $("#railPaneDiff");
+const railPaneCanvas = $("#railPaneCanvas");
+const railDiffCount = $("#railDiffCount");
+const railCanvasDot = $("#railCanvasDot");
+const runDiffTotals = $("#runDiffTotals");
+const rollbackAllRunBtn = $("#rollbackAllRunBtn");
+const runDiffEmpty = $("#runDiffEmpty");
+const runDiffList = $("#runDiffList");
+const liveCanvasKind = $("#liveCanvasKind");
+const liveCanvasPath = $("#liveCanvasPath");
+const liveCanvasRefreshBtn = $("#liveCanvasRefreshBtn");
+const liveCanvasBody = $("#liveCanvasBody");
+
+let currentRailTab = "diff";
+let currentDiffRunId = null;
+let currentCanvasFile = "";
+
+function setRailTab(tab) {
+  currentRailTab = tab === "canvas" ? "canvas" : "diff";
+  const isDiff = currentRailTab === "diff";
+  railTabDiff?.classList.toggle("is-active", isDiff);
+  railTabDiff?.setAttribute("aria-selected", isDiff ? "true" : "false");
+  railTabCanvas?.classList.toggle("is-active", !isDiff);
+  railTabCanvas?.setAttribute("aria-selected", !isDiff ? "true" : "false");
+  if (railPaneDiff) railPaneDiff.hidden = !isDiff;
+  if (railPaneCanvas) railPaneCanvas.hidden = isDiff;
+}
+
+railTabDiff?.addEventListener("click", () => setRailTab("diff"));
+railTabCanvas?.addEventListener("click", () => setRailTab("canvas"));
+
+function renderUnifiedDiffLines(diffText) {
+  const pre = document.createElement("pre");
+  pre.className = "run-diff-code";
+  const lines = String(diffText || "").split("\n");
+  for (const line of lines) {
+    const span = document.createElement("span");
+    span.className = "diff-line";
+    if (line.startsWith("+++") || line.startsWith("---")) {
+      span.classList.add("is-meta");
+    } else if (line.startsWith("@@")) {
+      span.classList.add("is-hunk");
+    } else if (line.startsWith("+")) {
+      span.classList.add("is-add");
+    } else if (line.startsWith("-")) {
+      span.classList.add("is-del");
+    }
+    span.textContent = line;
+    pre.append(span);
+  }
+  return pre;
+}
+
+function renderRunDiffPanel(data) {
+  if (!runDiffList || !runDiffEmpty) return;
+  const files = Array.isArray(data?.files) ? data.files : [];
+  currentDiffRunId = data?.run_id || currentDiffRunId;
+  runDiffList.replaceChildren();
+  const hasChanges = files.length > 0;
+  runDiffEmpty.hidden = hasChanges;
+  if (railDiffCount) {
+    railDiffCount.hidden = !hasChanges;
+    railDiffCount.textContent = String(files.length);
+  }
+  if (runDiffTotals) {
+    runDiffTotals.hidden = !hasChanges;
+    runDiffTotals.textContent = `+${data?.total_additions || 0} / -${data?.total_deletions || 0}`;
+  }
+  const hasRollbackable = files.some((f) => f.can_rollback);
+  if (rollbackAllRunBtn) {
+    rollbackAllRunBtn.hidden = !hasRollbackable;
+    rollbackAllRunBtn.disabled = false;
+  }
+  for (const item of files) {
+    const details = document.createElement("details");
+    details.className = "run-diff-item";
+    details.open = files.length <= 3;
+
+    const summary = document.createElement("summary");
+    summary.className = "run-diff-item-head";
+
+    const left = document.createElement("div");
+    left.className = "run-diff-item-left";
+    const kindBadge = document.createElement("span");
+    kindBadge.className = "run-diff-kind";
+    kindBadge.dataset.kind = item.kind || "modified";
+    kindBadge.textContent = item.kind === "added" ? "新增" : item.kind === "deleted" ? "删除" : "修改";
+    const pathEl = document.createElement("span");
+    pathEl.className = "run-diff-path";
+    pathEl.textContent = item.path;
+    pathEl.title = item.path;
+    left.append(kindBadge, pathEl);
+
+    const right = document.createElement("div");
+    right.className = "rail-head-actions";
+    const stat = document.createElement("span");
+    stat.className = "run-diff-stat";
+    const addSpan = document.createElement("span");
+    addSpan.className = "stat-add";
+    addSpan.textContent = `+${item.additions || 0}`;
+    const delSpan = document.createElement("span");
+    delSpan.className = "stat-del";
+    delSpan.textContent = `-${item.deletions || 0}`;
+    stat.append(addSpan, delSpan);
+    right.append(stat);
+
+    if (/\.(md|markdown|svg|html|htm|csv)$/i.test(item.path) && item.kind !== "deleted") {
+      const previewBtn = document.createElement("button");
+      previewBtn.type = "button";
+      previewBtn.className = "engineering-btn";
+      previewBtn.textContent = "画布";
+      previewBtn.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        void openLiveCanvas(item.path, { autoOpen: true });
+      });
+      right.append(previewBtn);
+    }
+
+    if (item.can_rollback) {
+      const undoBtn = document.createElement("button");
+      undoBtn.type = "button";
+      undoBtn.className = "engineering-btn rollback";
+      undoBtn.textContent = "撤销";
+      undoBtn.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        void armOrExecuteRollback(undoBtn, currentDiffRunId, [item.path], "撤销");
+      });
+      right.append(undoBtn);
+    } else {
+      const tag = document.createElement("span");
+      tag.className = "run-diff-rolled-tag";
+      tag.textContent = "已回滚";
+      right.append(tag);
+    }
+
+    summary.append(left, right);
+    details.append(summary, renderUnifiedDiffLines(item.diff || "（无文本差异）"));
+    runDiffList.append(details);
+  }
+}
+
+async function loadRunDiff(runId) {
+  if (!runId) return;
+  try {
+    const resp = await serviceFetch(`/runs/${encodeURIComponent(runId)}/diff`);
+    if (!resp.ok) return;
+    const data = await resp.json();
+    renderRunDiffPanel(data);
+  } catch {
+    // 静默忽略网络抖动，不影响主对话流
+  }
+}
+
+async function armOrExecuteRollback(buttonEl, runId, paths, defaultLabel) {
+  if (!buttonEl || !runId) return;
+  if (buttonEl.dataset.armed !== "true") {
+    buttonEl.dataset.armed = "true";
+    buttonEl.textContent = "确认回滚？";
+    clearTimeout(Number(buttonEl.dataset.armTimer || 0));
+    const timer = setTimeout(() => {
+      buttonEl.dataset.armed = "false";
+      buttonEl.textContent = defaultLabel;
+    }, 4500);
+    buttonEl.dataset.armTimer = String(timer);
+    return;
+  }
+  clearTimeout(Number(buttonEl.dataset.armTimer || 0));
+  buttonEl.dataset.armed = "false";
+  buttonEl.textContent = defaultLabel;
+  await rollbackRunChanges(runId, paths, false);
+}
+
+async function rollbackRunChanges(runId, paths = null, force = false) {
+  if (!runId) return;
+  if (rollbackAllRunBtn) rollbackAllRunBtn.disabled = true;
+  try {
+    const resp = await serviceFetch(`/runs/${encodeURIComponent(runId)}/rollback`, {
+      method: "POST",
+      body: { paths, force },
+    });
+    if (!resp.ok) throw await apiError(resp, "回滚失败");
+    const result = await resp.json();
+    if (Array.isArray(result.conflicts) && result.conflicts.length > 0 && !force) {
+      const detail = result.conflicts.map((c) => `${c.path}：${c.reason}`).join("；");
+      addNotice(`回滚检测到磁盘冲突，未覆盖外部修改：${detail}`, "warning");
+    } else {
+      const count = Array.isArray(result.rolled_back) ? result.rolled_back.length : 0;
+      addNotice(count > 0 ? `已成功回滚 ${count} 个文件到修改前状态。` : "没有需要回滚的变更。", "success");
+    }
+    await loadRunDiff(runId);
+    if (currentCanvasFile) {
+      void openLiveCanvas(currentCanvasFile, { autoOpen: false });
+    }
+  } catch (err) {
+    addNotice(err.message || "回滚失败", true);
+  } finally {
+    if (rollbackAllRunBtn) rollbackAllRunBtn.disabled = false;
+  }
+}
+
+rollbackAllRunBtn?.addEventListener("click", () => {
+  if (currentDiffRunId) void armOrExecuteRollback(rollbackAllRunBtn, currentDiffRunId, null, "一键回滚本轮改动");
+});
+
+function parseCsvToTable(csvText) {
+  const wrap = document.createElement("div");
+  wrap.className = "live-canvas-table-wrap";
+  const table = document.createElement("table");
+  table.className = "live-canvas-table";
+  const lines = String(csvText || "").trim().split(/\r?\n/).slice(0, 120);
+  lines.forEach((line, idx) => {
+    const tr = document.createElement("tr");
+    const cells = line.split(",");
+    cells.forEach((cell) => {
+      const el = document.createElement(idx === 0 ? "th" : "td");
+      el.textContent = cell.trim().replace(/^"|"$/g, "");
+      tr.append(el);
+    });
+    table.append(tr);
+  });
+  wrap.append(table);
+  return wrap;
+}
+
+async function openLiveCanvas(relativePath, { autoOpen = true } = {}) {
+  if (!relativePath || !liveCanvasBody) return;
+  currentCanvasFile = relativePath;
+  if (liveCanvasPath) {
+    liveCanvasPath.textContent = relativePath;
+    liveCanvasPath.title = relativePath;
+  }
+  if (liveCanvasRefreshBtn) liveCanvasRefreshBtn.hidden = false;
+  if (railCanvasDot) railCanvasDot.hidden = false;
+  if (autoOpen) {
+    setRailOpen(true);
+    setRailTab("canvas");
+  }
+  try {
+    const resp = await serviceFetch(`/artifacts/preview?path=${encodeURIComponent(relativePath)}`);
+    if (!resp.ok) {
+      liveCanvasBody.replaceChildren();
+      const empty = document.createElement("div");
+      empty.className = "live-canvas-empty";
+      empty.textContent = "该文件已被移除或暂不可预览。";
+      liveCanvasBody.append(empty);
+      return;
+    }
+    const data = await resp.json();
+    if (liveCanvasKind) {
+      const kindMap = { markdown: "Markdown", html: "HTML 沙箱", image: "SVG / 图像", csv: "CSV 表格", json: "JSON", text: "文本" };
+      liveCanvasKind.textContent = kindMap[data.kind] || data.kind || "画布";
+    }
+    liveCanvasBody.replaceChildren();
+    if (data.kind === "html") {
+      const iframe = document.createElement("iframe");
+      iframe.className = "live-canvas-iframe";
+      iframe.setAttribute("sandbox", "");
+      iframe.setAttribute("title", data.name || relativePath);
+      iframe.srcdoc = data.content || "";
+      liveCanvasBody.append(iframe);
+    } else if (data.kind === "image" && data.data_url) {
+      const img = document.createElement("img");
+      img.className = "live-canvas-svg";
+      img.src = data.data_url;
+      img.alt = data.name || relativePath;
+      liveCanvasBody.append(img);
+    } else if (data.kind === "markdown" && typeof renderMarkdown === "function") {
+      const mdBox = document.createElement("div");
+      mdBox.className = "markdown-body";
+      mdBox.replaceChildren(renderMarkdown(data.content || ""));
+      liveCanvasBody.append(mdBox);
+    } else if (data.kind === "csv") {
+      liveCanvasBody.append(parseCsvToTable(data.content || ""));
+    } else {
+      const pre = document.createElement("pre");
+      pre.className = "run-diff-code";
+      pre.textContent = data.content || "";
+      liveCanvasBody.append(pre);
+    }
+  } catch {
+    // 忽略瞬态错误
+  }
+}
+
+async function maybeAutoOpenLiveCanvas(relativePath) {
+  if (!relativePath) return;
+  await openLiveCanvas(relativePath, { autoOpen: true });
+}
+
+liveCanvasRefreshBtn?.addEventListener("click", () => {
+  if (currentCanvasFile) void openLiveCanvas(currentCanvasFile, { autoOpen: false });
+});
+
+// ============================================================
+// Phase B: 开屏一键高光剧本（Starter Workflows）与演示样本初始化
+// ============================================================
+const CUSTOM_WORKFLOWS_STORAGE_KEY = "axu.customStarterWorkflows.v1";
+const DEFAULT_STARTER_WORKFLOWS = [
+  {
+    id: "bugfix-regression",
+    badge: "Diff + 回归",
+    title: "代码库缺陷排查与自动回归",
+    desc: "定位 demo-playground/bugfix_demo 中的计算缺陷，修复并跑通 pytest，在右侧查看红绿 Diff 与一键回滚。",
+    prompt: "请检查当前工作区（或 demo-playground/bugfix_demo）中的 calculator.py 与 test_calculator.py：先运行 pytest 定位失败原因，再修复缺陷并重新跑通全部测试，最后总结修改点。",
+    needsDemo: true,
+  },
+  {
+    id: "docs-summary-canvas",
+    badge: "实时画布",
+    title: "多文档深度汇总与图表报告",
+    desc: "批量读取季度复盘文档，生成带 SVG 架构/指标图与执行摘要的 Markdown 报告，右侧画布实时渲染。",
+    prompt: "请读取 demo-playground/docs_demo/ 下的全部季度复盘文档，提炼核心指标、风险与下季度优先级，并在工作区生成一份图文并茂的 `executive_summary.md` 报告（附带一张 `metrics_overview.svg` 关键指标图）。",
+    needsDemo: true,
+  },
+  {
+    id: "csv-data-insight",
+    badge: "数据洞察",
+    title: "CSV/Excel 数据分析与洞察",
+    desc: "分析季度区域销售 CSV，输出增长趋势、区域贡献与异常退款率洞察，并生成可视化报告。",
+    prompt: "请分析 demo-playground/data_demo/sales_q1_q4.csv 的季度与区域销售数据，计算各产品线增速、区域占比与退款率变化，生成一份包含核心表格与结论的 `sales_insight_report.md` 报告。",
+    needsDemo: true,
+  },
+];
+
+function loadCustomStarterWorkflows() {
+  try {
+    const raw = window.localStorage.getItem(CUSTOM_WORKFLOWS_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter((w) => w && w.title && w.prompt) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveCustomStarterWorkflows(list) {
+  try {
+    window.localStorage.setItem(CUSTOM_WORKFLOWS_STORAGE_KEY, JSON.stringify(list.slice(0, 12)));
+  } catch {
+    // 忽略隐私模式存储限制
+  }
+}
+
+async function initDemoPlayground({ inCurrentWorkspace = false, silent = false } = {}) {
+  try {
+    const resp = await serviceFetch("/workspace/demo-playground/init", {
+      method: "POST",
+      body: { reset: false, in_current_workspace: inCurrentWorkspace },
+    });
+    if (!resp.ok) throw await apiError(resp, "初始化演示样本失败");
+    const data = await resp.json();
+    if (!silent) {
+      addNotice(`演示样本已就绪：${data.root}（新建 ${data.created_count} 个文件，共 ${data.files.length} 个样本文件）。`, "success");
+    }
+    return data;
+  } catch (err) {
+    if (!silent) addNotice(err.message || "初始化演示样本失败", true);
+    return null;
+  }
+}
+
+async function triggerStarterWorkflow(workflow) {
+  if (!workflow || !messageInput) return;
+  if (workflow.needsDemo) {
+    await initDemoPlayground({ inCurrentWorkspace: true, silent: true });
+  }
+  messageInput.value = workflow.prompt;
+  messageInput.dispatchEvent(new Event("input", { bubbles: true }));
+  messageInput.focus();
+  if (chatForm && !sendButton?.disabled) {
+    chatForm.requestSubmit();
+  }
+}
+
+function renderStarterWorkflows() {
+  const container = $("#starterWorkflows");
+  if (!container) return;
+  container.replaceChildren();
+  const custom = loadCustomStarterWorkflows();
+  const all = [...DEFAULT_STARTER_WORKFLOWS, ...custom];
+  for (const wf of all) {
+    const card = document.createElement("div");
+    card.className = "starter-card";
+    card.setAttribute("role", "button");
+    card.tabIndex = 0;
+
+    const head = document.createElement("div");
+    head.className = "starter-card-head";
+    const badge = document.createElement("span");
+    badge.className = `starter-card-badge${wf.custom ? " is-custom" : ""}`;
+    badge.textContent = wf.badge || (wf.custom ? "自定义剧本" : "精选剧本");
+    head.append(badge);
+
+    if (wf.custom) {
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "starter-card-del";
+      delBtn.title = "删除自定义剧本";
+      delBtn.textContent = "×";
+      delBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const next = loadCustomStarterWorkflows().filter((item) => item.id !== wf.id);
+        saveCustomStarterWorkflows(next);
+        renderStarterWorkflows();
+      });
+      head.append(delBtn);
+    }
+
+    const title = document.createElement("div");
+    title.className = "starter-card-title";
+    title.textContent = wf.title;
+
+    const desc = document.createElement("div");
+    desc.className = "starter-card-desc";
+    desc.textContent = wf.desc || wf.prompt.slice(0, 72);
+
+    card.append(head, title, desc);
+    card.addEventListener("click", () => void triggerStarterWorkflow(wf));
+    card.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        void triggerStarterWorkflow(wf);
+      }
+    });
+    container.append(card);
+  }
+
+  const initBtn = $("#initDemoPlaygroundBtn");
+  if (initBtn) {
+    initBtn.onclick = () => void initDemoPlayground({ inCurrentWorkspace: false, silent: false });
+  }
+}
+
+const saveStarterWorkflowBtn = $("#saveStarterWorkflowBtn");
+if (saveStarterWorkflowBtn) {
+  saveStarterWorkflowBtn.hidden = false;
+  saveStarterWorkflowBtn.addEventListener("click", () => {
+    const firstUserMsg = messages?.querySelector(".message.user .bubble")?.textContent?.trim()
+      || messageInput?.value?.trim()
+      || "";
+    if (!firstUserMsg) {
+      addNotice("请先在输入框填写任务或发送一条消息后再保存为自定义剧本。", "warning");
+      return;
+    }
+    const title = window.prompt("请输入自定义剧本名称：", firstUserMsg.slice(0, 18));
+    if (!title || !title.trim()) return;
+    const list = loadCustomStarterWorkflows();
+    list.unshift({
+      id: `custom-${Date.now()}`,
+      badge: "自定义剧本",
+      title: title.trim(),
+      desc: firstUserMsg.slice(0, 68),
+      prompt: firstUserMsg,
+      custom: true,
+    });
+    saveCustomStarterWorkflows(list);
+    renderStarterWorkflows();
+    addNotice(`已保存自定义剧本「${title.trim()}」，新建会话时即可一键触发。`, "success");
+  });
+}
+
+renderStarterWorkflows();
+
+// Phase D: 冷启动瞬间从本地缓存回显最近会话列表，后端预热完成后静默刷新
+try {
+  const cachedRaw = window.localStorage.getItem("axu.sidebarThreadsCache.v1");
+  const cachedList = cachedRaw ? JSON.parse(cachedRaw) : [];
+  if (Array.isArray(cachedList) && cachedList.length && sidebarThreadList && !sidebarThreadList.children.length) {
+    sidebarThreadList.replaceChildren(...cachedList.map(renderSidebarThread));
+    if (sidebarThreadStatus) sidebarThreadStatus.textContent = "正在连接本机引擎…";
+  }
+} catch {
+  // 忽略缓存解析异常
+}
+
+// ============================================================
+// Phase C: 多 Agent 并行协作轨迹卡片
+// ============================================================
+const multiAgentCards = new Map();
+
+function renderMultiAgentCard(event) {
+  if (!event || !event.batch_id || !messages) return;
+  const welcome = $("#welcome");
+  if (welcome) welcome.remove();
+  let card = multiAgentCards.get(event.batch_id);
+  if (!card) {
+    card = document.createElement("section");
+    card.className = "multi-agent-card";
+    card.dataset.batchId = event.batch_id;
+    messages.append(card);
+    multiAgentCards.set(event.batch_id, card);
+  }
+  const statusLabels = {
+    running: "并行协作中",
+    merged: "已审查合并",
+    conflict: "冲突已暂停",
+    failed: "部分失败未合并",
+  };
+  const workerStateLabels = {
+    running: "执行中",
+    succeeded: "已完成",
+    failed: "失败",
+    cancelled: "已取消",
+  };
+
+  card.replaceChildren();
+  const head = document.createElement("div");
+  head.className = "multi-agent-head";
+  const title = document.createElement("div");
+  title.className = "multi-agent-title";
+  title.textContent = `多 Agent 并行编排 · ${event.batch_id}`;
+  const badge = document.createElement("span");
+  badge.className = "multi-agent-status";
+  badge.dataset.status = event.status || "running";
+  badge.textContent = statusLabels[event.status] || event.status || "执行中";
+  title.append(badge);
+
+  const meta = document.createElement("div");
+  meta.className = "multi-agent-meta";
+  const metaParts = [];
+  if (event.total_duration_ms != null) metaParts.push(`${event.total_duration_ms} ms`);
+  if (event.total_tokens != null) metaParts.push(`${event.total_tokens} tok`);
+  meta.textContent = metaParts.join(" · ");
+  head.append(title, meta);
+  card.append(head);
+
+  const grid = document.createElement("div");
+  grid.className = "multi-agent-grid";
+  const workers = Array.isArray(event.workers) ? event.workers : [];
+  for (const w of workers) {
+    const box = document.createElement("div");
+    box.className = "multi-agent-worker";
+    const wHead = document.createElement("div");
+    wHead.className = "multi-agent-worker-head";
+    const roleEl = document.createElement("span");
+    roleEl.className = "multi-agent-worker-role";
+    roleEl.textContent = w.role || w.id;
+    const stateEl = document.createElement("span");
+    stateEl.className = "multi-agent-worker-state";
+    stateEl.dataset.status = w.status || "running";
+    stateEl.textContent = workerStateLabels[w.status] || w.status || "执行中";
+    wHead.append(roleEl, stateEl);
+
+    const wMetrics = document.createElement("div");
+    wMetrics.className = "multi-agent-worker-metrics";
+    wMetrics.textContent = `${w.duration_ms ?? 0} ms · ${w.tokens ?? 0} tok`;
+
+    box.append(wHead, wMetrics);
+    if (Array.isArray(w.changed_files) && w.changed_files.length) {
+      const filesEl = document.createElement("div");
+      filesEl.className = "multi-agent-worker-files";
+      filesEl.textContent = `改动：${w.changed_files.join(", ")}`;
+      box.append(filesEl);
+    }
+    const text = w.error || w.summary;
+    if (text) {
+      const sumEl = document.createElement("div");
+      sumEl.className = "multi-agent-worker-summary";
+      sumEl.textContent = text.slice(0, 180);
+      box.append(sumEl);
+    }
+    grid.append(box);
+  }
+  card.append(grid);
+
+  if (Array.isArray(event.conflicts) && event.conflicts.length) {
+    const cBox = document.createElement("div");
+    cBox.className = "multi-agent-conflict-box";
+    cBox.textContent = event.conflicts.map((c) => `冲突 ${c.path}：${c.reason}`).join("；");
+    card.append(cBox);
+  }
+
+  if (Array.isArray(event.merged_files) && event.merged_files.length) {
+    const footer = document.createElement("div");
+    footer.className = "multi-agent-footer";
+    const info = document.createElement("span");
+    info.textContent = `已安全合并 ${event.merged_files.length} 个文件：${event.merged_files.join(", ")}`;
+    const diffBtn = document.createElement("button");
+    diffBtn.type = "button";
+    diffBtn.className = "engineering-btn";
+    diffBtn.textContent = "查看合并 Diff";
+    diffBtn.addEventListener("click", () => {
+      setRailOpen(true);
+      setRailTab("diff");
+      if (event.run_id || activeRunId) void loadRunDiff(event.run_id || activeRunId);
+    });
+    footer.append(info, diffBtn);
+    card.append(footer);
+    if (event.run_id || activeRunId) void loadRunDiff(event.run_id || activeRunId);
+  }
+  scrollToBottom();
+}

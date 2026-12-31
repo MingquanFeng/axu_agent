@@ -77,6 +77,7 @@ def test_all_event_types_registered():
         "model.gate_retry",
         "context.usage",
         "experience.suggestion",
+        "multi_agent.update",
     }
     for name, cls in EVENT_CLASSES.items():
         # 每个类的 type 字段默认值必须与注册表的键一致 ——

@@ -79,6 +79,11 @@ from ..context import (
 from ..redaction import redact_sensitive_text, redact_value
 from ..workspace import workspace_scope
 from ..change_tracking import AUDIT_LOCK, capture_text, record_tool_changes, reconcile_copy, snapshot_copy
+from ..run_snapshots import (
+    SNAPSHOT_TRACKED_TOOLS,
+    capture_pre_write_baselines,
+    finalize_post_write_snapshots,
+)
 from ..verification import (
     compute_code_and_config_digest,
     extract_failed_test_ids,
@@ -94,6 +99,7 @@ _P4_AUDITED_TOOLS = {
     "write_xlsx", "append_file",
     "save_json", "generate_chart", "create_directory", "copy_file", "move_file",
     "delete_file", "copy_directory", "move_directory", "delete_directory",
+    "dispatch_parallel_subtasks",
     "run_command", "install_python_dependency", "git_stage", "git_commit", "git_branch",
 }
 
@@ -563,6 +569,24 @@ class EventBridgeMiddleware(AgentMiddleware):
 
             self._emit({"type": "tool.start", "name": name, "call_id": call_id, "args": event_args})
             started = time.perf_counter()
+            snapshot_rel_paths: list[str] = []
+            snapshot_ws = (
+                getattr(getattr(ctx, "isolated_copy", None), "copy_root", None)
+                or getattr(ctx, "workspace", None)
+            )
+            snapshot_run_id = getattr(ctx, "run_id", "") or ""
+            snapshot_store = resolve_runtime_store(ctx) if (ctx is not None and snapshot_run_id and snapshot_ws) else None
+            if snapshot_store is not None and name in SNAPSHOT_TRACKED_TOOLS:
+                try:
+                    snapshot_rel_paths = capture_pre_write_baselines(
+                        store=snapshot_store,
+                        run_id=snapshot_run_id,
+                        workspace=snapshot_ws,
+                        tool_name=name,
+                        args=args,
+                    )
+                except Exception:
+                    logger.debug("捕获写前快照失败，忽略并继续执行：%s", name, exc_info=True)
             try:
                 # 计划授权可在本次工具审批等待期间创建隔离副本。外层工作区作用域
                 # 是进入工具时的快照；执行前必须按最新上下文重新绑定，避免旧预览写回原目录。
@@ -729,6 +753,16 @@ class EventBridgeMiddleware(AgentMiddleware):
                 ctx.pending_verify_after_edit = False
                 ctx.verify_gate_reminded = False
         self._record_plan_receipt(ctx, name, ok=cmd_ok, args=args)
+        if snapshot_store is not None and snapshot_rel_paths and snapshot_ws:
+            try:
+                finalize_post_write_snapshots(
+                    store=snapshot_store,
+                    run_id=snapshot_run_id,
+                    workspace=snapshot_ws,
+                    rel_paths=snapshot_rel_paths,
+                )
+            except Exception:
+                logger.debug("刷新写后快照失败，忽略：%s", name, exc_info=True)
         if cmd_ok and name in {"edit_file", "edit_files", "write_file"}:
             self._clear_edit_miss_counts(ctx, name, args)
         if modified_by_user:

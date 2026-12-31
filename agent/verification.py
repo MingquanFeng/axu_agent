@@ -442,14 +442,21 @@ def _normalize_command_argv_for_match(argv: list[str]) -> list[str]:
 
 
 def _command_argv_matches(planned_argv: list[str], actual_argv: list[str]) -> bool:
-    """判断实际执行的命令是否匹配计划中的 required_commands（支持 -I 与附加测试参数）。"""
+    """判断实际执行的命令是否匹配计划中的 required_commands（支持 -I、附加参数与全量测试覆盖）。"""
     planned = _normalize_command_argv_for_match(planned_argv)
     actual = _normalize_command_argv_for_match(actual_argv)
     if not planned or not actual:
         return False
     if planned == actual:
         return True
-    return len(actual) > len(planned) and actual[: len(planned)] == planned
+    if len(actual) > len(planned) and actual[: len(planned)] == planned:
+        return True
+    # 实际运行了更宽范围的全量测试命令（如 `pytest` / `pytest -q`），可覆盖计划中同运行器的子集测试
+    if planned[0] == actual[0] and is_test_command_argv(actual):
+        actual_non_flags = [tok for tok in actual[1:] if not tok.startswith("-")]
+        if not actual_non_flags:
+            return True
+    return False
 
 
 _LOCAL_ACCEPTANCE_ONLY_KEYWORDS = (
@@ -495,9 +502,8 @@ def _criterion_requires_local_acceptance(criterion: dict[str, Any]) -> bool:
 
 
 def _is_test_command_argv(argv: list[str]) -> bool:
-    """判断命令是否为可用于关联前置实现步骤的测试命令（目前保守限定为 pytest）。"""
-    norm = _normalize_command_argv_for_match(argv)
-    return bool(norm) and norm[0] == "pytest"
+    """判断命令是否为可用于关联前置实现步骤的测试命令（覆盖 pytest/unittest/npm/vitest/cargo/go 等）。"""
+    return is_test_command_argv(argv)
 
 
 def _collect_step_acceptance_items(

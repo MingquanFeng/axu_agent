@@ -813,6 +813,27 @@ class RuntimeStore:
                 connection.execute(
                     "CREATE INDEX IF NOT EXISTS idx_artifacts_workspace ON artifacts(workspace, created_at DESC)"
                 )
+                connection.execute(
+                    """CREATE TABLE IF NOT EXISTS run_file_snapshots (
+                        run_id TEXT NOT NULL,
+                        workspace TEXT NOT NULL,
+                        path TEXT NOT NULL,
+                        existed_before INTEGER NOT NULL,
+                        before_sha256 TEXT,
+                        before_backup_id TEXT,
+                        after_sha256 TEXT,
+                        kind TEXT NOT NULL,
+                        additions INTEGER NOT NULL DEFAULT 0,
+                        deletions INTEGER NOT NULL DEFAULT 0,
+                        diff TEXT NOT NULL DEFAULT '',
+                        rolled_back_at REAL,
+                        updated_at REAL NOT NULL,
+                        PRIMARY KEY (run_id, path)
+                    )"""
+                )
+                connection.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_run_file_snapshots_run ON run_file_snapshots(run_id, updated_at DESC)"
+                )
 
             # 指令和输出可能包含用户数据；POSIX 下数据库文件仅允许当前用户读写。
             if os.name != "nt":
@@ -2250,6 +2271,9 @@ class RuntimeStore:
             )
             connection.execute(
                 f"DELETE FROM artifacts WHERE run_id IN ({placeholders})", batch,
+            )
+            connection.execute(
+                f"DELETE FROM run_file_snapshots WHERE run_id IN ({placeholders})", batch,
             )
             connection.execute(
                 f"DELETE FROM repair_sessions WHERE repair_run_id IN ({placeholders}) OR source_run_id IN ({placeholders})",
@@ -4287,6 +4311,81 @@ class RuntimeStore:
                 for f in files
             ],
         }
+
+    # ---- Run 级文件快照与 Diff / 回滚 ----
+
+    def get_run_file_snapshot(self, run_id: str, path: str) -> dict | None:
+        self.initialize()
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM run_file_snapshots WHERE run_id = ? AND path = ?",
+                (run_id, path),
+            ).fetchone()
+        return dict(row) if row is not None else None
+
+    def upsert_run_file_snapshot(
+        self,
+        *,
+        run_id: str,
+        workspace: str,
+        path: str,
+        existed_before: bool,
+        before_sha256: str | None,
+        before_backup_id: str | None,
+        after_sha256: str | None,
+        kind: str,
+        additions: int = 0,
+        deletions: int = 0,
+        diff: str = "",
+        rolled_back_at: float | None = None,
+    ) -> None:
+        self.initialize()
+        now = time.time()
+        with self._connect() as conn:
+            conn.execute(
+                """INSERT INTO run_file_snapshots (
+                    run_id, workspace, path, existed_before, before_sha256,
+                    before_backup_id, after_sha256, kind, additions, deletions,
+                    diff, rolled_back_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(run_id, path) DO UPDATE SET
+                    after_sha256 = excluded.after_sha256,
+                    kind = excluded.kind,
+                    additions = excluded.additions,
+                    deletions = excluded.deletions,
+                    diff = excluded.diff,
+                    rolled_back_at = excluded.rolled_back_at,
+                    updated_at = excluded.updated_at""",
+                (
+                    run_id, workspace, path, int(bool(existed_before)), before_sha256,
+                    before_backup_id, after_sha256, kind, int(additions), int(deletions),
+                    diff, rolled_back_at, now,
+                ),
+            )
+
+    def list_run_file_snapshots(self, run_id: str, *, workspace: str | None = None) -> list[dict]:
+        self.initialize()
+        with self._connect() as conn:
+            if workspace is not None:
+                rows = conn.execute(
+                    "SELECT * FROM run_file_snapshots WHERE run_id = ? AND workspace = ? ORDER BY path ASC",
+                    (run_id, workspace),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT * FROM run_file_snapshots WHERE run_id = ? ORDER BY path ASC",
+                    (run_id,),
+                ).fetchall()
+        return [dict(r) for r in rows]
+
+    def mark_run_file_snapshot_rolled_back(self, run_id: str, path: str) -> None:
+        self.initialize()
+        now = time.time()
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE run_file_snapshots SET rolled_back_at = ?, updated_at = ? WHERE run_id = ? AND path = ?",
+                (now, now, run_id, path),
+            )
 
 
 # ============================================================

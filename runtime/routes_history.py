@@ -269,6 +269,103 @@ class ThreadMetaPatchRequest(BaseModel):
     pinned: bool | None = None
 
 
+_TREE_IGNORED_NAMES = frozenset({
+    ".git", ".svn", ".hg", ".DS_Store", "__pycache__",
+    "node_modules", ".venv", "venv", ".pytest_cache",
+    ".mypy_cache", ".ruff_cache", ".idea", ".vscode", ".axu",
+})
+
+
+@router.get("/workspace/tree")
+def get_workspace_tree(
+    depth: int = Query(default=4, ge=1, le=6),
+    max_entries: int = Query(default=400, ge=20, le=1000),
+) -> dict:
+    """只读列出当前工作区的目录树，自动过滤依赖/缓存噪声目录并防止符号链接越界。"""
+    from runtime import server as server_mod
+
+    root = current_workspace(server_mod.DATA_DIR).resolve()
+    if not root.exists() or not root.is_dir():
+        return {"root": str(root), "name": root.name, "truncated": False, "total_files": 0, "entries": []}
+
+    count = 0
+    total_files = 0
+    truncated = False
+
+    def walk(dir_path: Path, cur_depth: int) -> list[dict]:
+        nonlocal count, total_files, truncated
+        try:
+            children = list(dir_path.iterdir())
+        except OSError:
+            return []
+
+        dirs: list[Path] = []
+        files: list[Path] = []
+        for entry in children:
+            name = entry.name
+            if name in _TREE_IGNORED_NAMES:
+                continue
+            try:
+                if entry.is_symlink():
+                    resolved = entry.resolve()
+                    if not resolved.is_relative_to(root):
+                        continue
+                if entry.is_dir():
+                    dirs.append(entry)
+                elif entry.is_file():
+                    files.append(entry)
+            except OSError:
+                continue
+
+        dirs.sort(key=lambda p: p.name.lower())
+        files.sort(key=lambda p: p.name.lower())
+
+        nodes: list[dict] = []
+        for d in dirs:
+            if count >= max_entries:
+                truncated = True
+                break
+            count += 1
+            rel = d.relative_to(root).as_posix()
+            sub = walk(d, cur_depth + 1) if cur_depth < depth else []
+            nodes.append({
+                "name": d.name,
+                "path": rel,
+                "abs_path": str(d),
+                "type": "dir",
+                "children": sub,
+            })
+
+        for f in files:
+            if count >= max_entries:
+                truncated = True
+                break
+            count += 1
+            total_files += 1
+            rel = f.relative_to(root).as_posix()
+            try:
+                size_bytes = f.stat().st_size
+            except OSError:
+                size_bytes = 0
+            nodes.append({
+                "name": f.name,
+                "path": rel,
+                "abs_path": str(f),
+                "type": "file",
+                "size_bytes": size_bytes,
+            })
+        return nodes
+
+    entries = walk(root, 1)
+    return {
+        "root": str(root),
+        "name": root.name,
+        "truncated": truncated,
+        "total_files": total_files,
+        "entries": entries,
+    }
+
+
 @router.get("/artifacts/preview")
 def preview_artifact(path: str = Query(..., min_length=1, max_length=512)) -> dict:
     """只读预览当前工作区内的 Markdown、文本、JSON、CSV、Word、Excel 或 PDF 文件。"""

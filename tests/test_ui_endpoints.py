@@ -156,3 +156,27 @@ def test_p7_dev_task_report_screenshot_and_sync_endpoints(isolated_ui_ws, tmp_pa
         assert sync_resp.json()["ok"] is True
         assert sync_resp.json()["sync_state"] == "delivered"
         assert (ws / "mod.py").read_text(encoding="utf-8") == "X = 2\n"
+
+
+def test_workspace_tree_endpoint(isolated_ui_ws):
+    """验证 /workspace/tree 返回文件夹优先的目录树并过滤噪声目录。"""
+    ws = isolated_ui_ws
+    (ws / "src").mkdir(parents=True)
+    (ws / "src" / "app.py").write_text("print('hi')\n", encoding="utf-8")
+    (ws / "README.md").write_text("# Demo\n", encoding="utf-8")
+    (ws / ".git").mkdir()
+    (ws / ".git" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+    (ws / "node_modules").mkdir()
+    (ws / "node_modules" / "pkg.js").write_text("", encoding="utf-8")
+
+    with TestClient(server_mod.app) as client:
+        resp = client.get("/workspace/tree")
+        assert resp.status_code == 200
+        payload = resp.json()
+        assert payload["name"] == "ws"
+        assert payload["total_files"] == 2
+        names = [e["name"] for e in payload["entries"]]
+        assert names == ["src", "README.md"]
+        assert payload["entries"][0]["type"] == "dir"
+        assert payload["entries"][0]["children"][0]["path"] == "src/app.py"
+

@@ -628,9 +628,41 @@ function openDirectoryMenu(path, trigger) {
 
 let missingDirectories = new Set();
 
+const PROJECT_ORDER_STORAGE_KEY = "axu-agent.project-order.v1";
+
+function applyStoredOrder(items, getKey, storageKey) {
+  try {
+    const raw = window.localStorage.getItem(storageKey);
+    const order = raw ? JSON.parse(raw) : null;
+    if (!Array.isArray(order) || !order.length) return items;
+    const rank = new Map(order.map((k, idx) => [String(k), idx]));
+    return [...items].sort((a, b) => {
+      const ka = String(getKey(a));
+      const kb = String(getKey(b));
+      const ra = rank.has(ka) ? rank.get(ka) : -1;
+      const rb = rank.has(kb) ? rank.get(kb) : -1;
+      if (ra === rb) return 0;
+      if (ra === -1) return -1;
+      if (rb === -1) return 1;
+      return ra - rb;
+    });
+  } catch {
+    return items;
+  }
+}
+
+function saveStoredOrder(storageKey, keys) {
+  try {
+    window.localStorage.setItem(storageKey, JSON.stringify(keys));
+  } catch {
+    // 忽略存储配额异常
+  }
+}
+
 function renderSavedDirectoryLists() {
-  sidebarSavedDirectories.replaceChildren(...savedDirectories.filter((item) => item !== currentWorkingDirectory).map(directoryChoice));
-  directoryChoices.replaceChildren(...savedDirectories.map(directoryChoice));
+  const ordered = applyStoredOrder(savedDirectories, (p) => p, PROJECT_ORDER_STORAGE_KEY);
+  sidebarSavedDirectories.replaceChildren(...ordered.filter((item) => item !== currentWorkingDirectory).map(directoryChoice));
+  directoryChoices.replaceChildren(...ordered.map(directoryChoice));
 }
 
 async function checkSavedDirectories(directories) {
@@ -662,6 +694,12 @@ function directoryChoice(path) {
   const isMissing = missingDirectories.has(path);
   const row = document.createElement("div");
   row.className = `saved-directory-item${isMissing ? " is-missing" : ""}`;
+  row.dataset.projectPath = path;
+  const dragHandle = document.createElement("span");
+  dragHandle.className = "sidebar-drag-handle";
+  dragHandle.setAttribute("aria-hidden", "true");
+  dragHandle.title = "拖拽调整顺序";
+  dragHandle.innerHTML = '<svg viewBox="0 0 12 16" fill="currentColor"><circle cx="3.5" cy="3.5" r="1.15"/><circle cx="8.5" cy="3.5" r="1.15"/><circle cx="3.5" cy="8" r="1.15"/><circle cx="8.5" cy="8" r="1.15"/><circle cx="3.5" cy="12.5" r="1.15"/><circle cx="8.5" cy="12.5" r="1.15"/></svg>';
   const button = document.createElement("button");
   button.type = "button";
   button.className = "thread-project-row saved-directory";
@@ -712,7 +750,7 @@ function directoryChoice(path) {
       newChatButton.click();
     }
   });
-  row.append(button, newChatBtn, menuTrigger);
+  row.append(dragHandle, button, newChatBtn, menuTrigger);
   return row;
 }
 
@@ -1042,6 +1080,234 @@ railToggleButton?.addEventListener("click", () => {
 });
 
 railCloseButton?.addEventListener("click", () => setRailOpen(false));
+
+(function setupPanelResizers() {
+  const app = document.querySelector("main.chat-app");
+  const sidebarResizer = document.getElementById("sidebarResizer");
+  const railResizer = document.getElementById("railResizer");
+  if (!app) return;
+
+  const SIDEBAR_KEY = "axu-agent.sidebar-width.v1";
+  const RAIL_KEY = "axu-agent.rail-width.v1";
+  const clamp = (val, min, max) => Math.max(min, Math.min(max, Math.round(val)));
+
+  const savedSidebar = Number(localStorage.getItem(SIDEBAR_KEY));
+  if (Number.isFinite(savedSidebar) && savedSidebar >= 180 && savedSidebar <= 440) {
+    app.style.setProperty("--sidebar-width", `${savedSidebar}px`);
+  }
+  const savedRail = Number(localStorage.getItem(RAIL_KEY));
+  if (Number.isFinite(savedRail) && savedRail >= 260 && savedRail <= 820) {
+    app.style.setProperty("--rail-width", `${savedRail}px`);
+  }
+
+  function showWidthPill(resizerEl, text, isCollapseHint = false) {
+    let pill = resizerEl.querySelector(".resizer-width-pill");
+    if (!pill) {
+      pill = document.createElement("span");
+      pill.className = "resizer-width-pill";
+      resizerEl.append(pill);
+    }
+    pill.textContent = text;
+    pill.classList.toggle("is-collapse-hint", isCollapseHint);
+    pill.classList.add("is-visible");
+  }
+
+  function hideWidthPill(resizerEl) {
+    resizerEl.querySelector(".resizer-width-pill")?.classList.remove("is-visible");
+  }
+
+  function bindResizer(el, { side, cssVar, storageKey, min, maxFn, collapseBelow = 0 }) {
+    if (!el) return;
+    el.addEventListener("dblclick", () => {
+      app.style.removeProperty(cssVar);
+      localStorage.removeItem(storageKey);
+    });
+    el.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 || window.innerWidth <= 960) return;
+      e.preventDefault();
+      el.classList.add("is-dragging");
+      document.body.classList.add("is-resizing-panel");
+      el.setPointerCapture?.(e.pointerId);
+      const startX = e.clientX;
+      const targetEl = side === "left"
+        ? document.querySelector(".sidebar")
+        : document.getElementById("assistantRail");
+      const startWidth = targetEl ? targetEl.getBoundingClientRect().width : (side === "left" ? 248 : 340);
+      let latestWidth = startWidth;
+      let willCollapse = false;
+
+      showWidthPill(el, `${Math.round(startWidth)}px`, false);
+
+      const onMove = (ev) => {
+        const delta = side === "left" ? (ev.clientX - startX) : (startX - ev.clientX);
+        const raw = startWidth + delta;
+        willCollapse = collapseBelow > 0 && raw < collapseBelow;
+        latestWidth = clamp(raw, min, maxFn());
+        app.style.setProperty(cssVar, `${latestWidth}px`);
+        showWidthPill(el, willCollapse ? "松手收起" : `${latestWidth}px`, willCollapse);
+      };
+      const onUp = () => {
+        el.classList.remove("is-dragging");
+        document.body.classList.remove("is-resizing-panel");
+        hideWidthPill(el);
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+        window.removeEventListener("pointercancel", onUp);
+        if (willCollapse && side === "left") {
+          setSidebarCollapsed(true);
+        } else {
+          localStorage.setItem(storageKey, String(latestWidth));
+        }
+      };
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+      window.addEventListener("pointercancel", onUp);
+    });
+  }
+
+  bindResizer(sidebarResizer, {
+    side: "left",
+    cssVar: "--sidebar-width",
+    storageKey: SIDEBAR_KEY,
+    min: 190,
+    maxFn: () => Math.min(440, Math.floor(window.innerWidth * 0.35)),
+    collapseBelow: 132,
+  });
+  bindResizer(railResizer, {
+    side: "right",
+    cssVar: "--rail-width",
+    storageKey: RAIL_KEY,
+    min: 260,
+    maxFn: () => Math.min(820, Math.floor(window.innerWidth * 0.62)),
+  });
+})();
+
+/* 左侧栏菜单拖拽排序（拖起 · FLIP 让位 · 落位） */
+function enableSidebarDragReorder(container, { itemSelector, getKey, onReorder }) {
+  if (!container) return;
+  container.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || isTaskBusy) return;
+    if (e.target.closest(".thread-item-actions, .directory-menu-trigger, .project-new-chat")) return;
+    const item = e.target.closest(itemSelector);
+    if (!item || item.parentElement !== container) return;
+    const siblings = Array.from(container.children).filter((el) => el.matches(itemSelector));
+    if (siblings.length < 2) return;
+
+    const startX = e.clientX;
+    const startY = e.clientY;
+    let dragging = false;
+    let ghost = null;
+    let offsetY = 0;
+    let moved = false;
+
+    const animateFlip = (mutate) => {
+      const els = Array.from(container.children).filter((el) => el.matches(itemSelector) && el !== item);
+      const before = new Map(els.map((el) => [el, el.getBoundingClientRect().top]));
+      mutate();
+      els.forEach((el) => {
+        const prev = before.get(el);
+        const next = el.getBoundingClientRect().top;
+        const dy = prev - next;
+        if (Math.abs(dy) > 0.5) {
+          el.style.transition = "none";
+          el.style.transform = `translateY(${dy}px)`;
+          el.getBoundingClientRect();
+          el.style.transition = "transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1)";
+          el.style.transform = "";
+        }
+      });
+    };
+
+    const startDrag = (ev) => {
+      dragging = true;
+      const rect = item.getBoundingClientRect();
+      offsetY = ev.clientY - rect.top;
+      ghost = item.cloneNode(true);
+      ghost.className = `${item.className} is-drag-ghost`;
+      ghost.style.width = `${rect.width}px`;
+      ghost.style.left = `${rect.left}px`;
+      ghost.style.top = `${rect.top}px`;
+      document.body.append(ghost);
+      item.classList.add("is-drag-placeholder");
+      document.body.classList.add("is-reordering-menu");
+    };
+
+    const onMove = (ev) => {
+      if (!dragging) {
+        if (Math.hypot(ev.clientX - startX, ev.clientY - startY) < 6) return;
+        startDrag(ev);
+      }
+      if (!ghost) return;
+      ghost.style.top = `${ev.clientY - offsetY}px`;
+      const others = Array.from(container.children).filter((el) => el.matches(itemSelector) && el !== item);
+      let insertBeforeEl = null;
+      for (const other of others) {
+        const r = other.getBoundingClientRect();
+        if (ev.clientY < r.top + r.height / 2) {
+          insertBeforeEl = other;
+          break;
+        }
+      }
+      if (insertBeforeEl !== item.nextElementSibling) {
+        moved = true;
+        animateFlip(() => {
+          if (insertBeforeEl) container.insertBefore(item, insertBeforeEl);
+          else container.append(item);
+        });
+      }
+    };
+
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+      if (!dragging) return;
+      document.body.classList.remove("is-reordering-menu");
+      const targetRect = item.getBoundingClientRect();
+      if (ghost) {
+        ghost.style.transition = "top 140ms cubic-bezier(0.2, 0.8, 0.2, 1), transform 140ms ease, opacity 140ms ease";
+        ghost.style.top = `${targetRect.top}px`;
+        ghost.style.transform = "scale(1)";
+        const g = ghost;
+        setTimeout(() => g.remove(), 145);
+      }
+      item.classList.remove("is-drag-placeholder");
+      const suppressClick = (ce) => { ce.preventDefault(); ce.stopPropagation(); };
+      container.addEventListener("click", suppressClick, { capture: true, once: true });
+      setTimeout(() => container.removeEventListener("click", suppressClick, { capture: true }), 80);
+      if (moved) {
+        const keys = Array.from(container.children)
+          .filter((el) => el.matches(itemSelector))
+          .map(getKey)
+          .filter(Boolean);
+        onReorder(keys);
+      }
+    };
+
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+  });
+}
+
+function threadOrderStorageKey() {
+  return `axu-agent.thread-order.v1::${currentWorkingDirectory || "__default__"}`;
+}
+
+enableSidebarDragReorder(sidebarThreadList, {
+  itemSelector: ".thread-item",
+  getKey: (el) => el.dataset.threadId,
+  onReorder: (keys) => saveStoredOrder(threadOrderStorageKey(), keys),
+});
+
+enableSidebarDragReorder(sidebarSavedDirectories, {
+  itemSelector: ".saved-directory-item",
+  getKey: (el) => el.dataset.projectPath,
+  onReorder: (keys) => {
+    const full = currentWorkingDirectory ? [currentWorkingDirectory, ...keys] : keys;
+    saveStoredOrder(PROJECT_ORDER_STORAGE_KEY, full);
+  },
+});
 
 function getActiveTodoKey(runId) {
   return runId || activeRunId || "latest";
@@ -1786,6 +2052,13 @@ function renderSidebarThread(session) {
   item.className = `thread-item${session.thread_id === threadId ? " active" : ""}`;
   item.dataset.threadId = session.thread_id;
 
+  const dragHandle = document.createElement("span");
+  dragHandle.className = "sidebar-drag-handle";
+  dragHandle.setAttribute("aria-hidden", "true");
+  dragHandle.title = "拖拽调整顺序";
+  dragHandle.innerHTML = '<svg viewBox="0 0 12 16" fill="currentColor"><circle cx="3.5" cy="3.5" r="1.15"/><circle cx="8.5" cy="3.5" r="1.15"/><circle cx="3.5" cy="8" r="1.15"/><circle cx="8.5" cy="8" r="1.15"/><circle cx="3.5" cy="12.5" r="1.15"/><circle cx="8.5" cy="12.5" r="1.15"/></svg>';
+  item.append(dragHandle);
+
   const mainBtn = document.createElement("button");
   mainBtn.type = "button";
   mainBtn.className = "thread-item-main";
@@ -1867,7 +2140,11 @@ async function loadSidebarThreads({ reset = true, silent = false } = {}) {
     if (!Array.isArray(payload.threads)) throw new Error("会话列表格式无效");
     const hasMore = Boolean(payload.has_more) || payload.threads.length > sidebarThreadLimit;
     sidebarHasMoreThreads = hasMore;
-    const visibleThreads = payload.threads.slice(0, sidebarThreadLimit);
+    const visibleThreads = applyStoredOrder(
+      payload.threads.slice(0, sidebarThreadLimit),
+      (t) => t.thread_id,
+      threadOrderStorageKey(),
+    );
     sidebarThreadList.replaceChildren(...visibleThreads.map(renderSidebarThread));
     try {
       const compact = visibleThreads.map((t) => ({
@@ -2583,11 +2860,11 @@ async function recoverThread(run, scope = "current") {
       const title = document.createElement("span");
       title.className = "tool-record-title";
       const resultCount = items.filter((m) => m.role === "tool").length;
-      const toolLabel = resultCount > 0 ? `${resultCount} 次工具调用` : `${items.length} 条记录`;
-      title.textContent = "执行过程";
+      const stepCount = resultCount > 0 ? resultCount : items.length;
+      title.textContent = `已完成 ${stepCount} 步工具调用`;
       const meta = document.createElement("span");
       meta.className = "tool-record-meta";
-      meta.textContent = `${toolLabel}（点击展开）`;
+      meta.textContent = "";
       const caret = document.createElement("span");
       caret.className = "tool-record-caret";
       caret.setAttribute("aria-hidden", "true");
@@ -2616,13 +2893,16 @@ async function recoverThread(run, scope = "current") {
         entrySummary.className = "history-tool-summary";
         const roleLabel = document.createElement("span");
         roleLabel.className = "history-tool-role";
-        const toolName = pair.result?.name || (String(pair.call?.content || "").match(/^调用工具：([^(]+)/)?.[1] || "调用").trim();
-        roleLabel.textContent = pair.result ? `工具 · ${toolName}` : "调用参数";
+        const toolName = pair.result?.name || (String(pair.call?.content || "").match(/^调用工具：([^(]+)/)?.[1] || "tool").trim();
+        roleLabel.textContent = toolName;
         const preview = document.createElement("span");
         preview.className = "history-tool-preview";
         const previewSource = pair.result?.content || pair.call?.content || "";
         const firstLine = String(previewSource).replace(/\s+/g, " ").trim();
-        preview.textContent = firstLine.length > 72 ? `${firstLine.slice(0, 71)}…` : firstLine;
+        if (/失败|错误|error|failed/i.test(firstLine.slice(0, 60))) {
+          entry.dataset.state = "error";
+        }
+        preview.textContent = firstLine.length > 96 ? `${firstLine.slice(0, 95)}…` : firstLine;
         const itemCaret = document.createElement("span");
         itemCaret.className = "tool-record-caret";
         itemCaret.setAttribute("aria-hidden", "true");
@@ -2784,6 +3064,114 @@ function renderRecentTasks() {
   }
 }
 
+let cachedWorkspaceTree = null;
+const expandedTreeDirs = new Set();
+
+function filterTreeNodes(nodes, query) {
+  if (!query) return nodes;
+  const result = [];
+  for (const node of nodes || []) {
+    const selfMatch = `${node.name || ""} ${node.path || ""}`.toLowerCase().includes(query);
+    if (node.type === "dir") {
+      const matchedChildren = filterTreeNodes(node.children || [], query);
+      if (selfMatch || matchedChildren.length) {
+        result.push({ ...node, children: selfMatch ? (node.children || []) : matchedChildren, _forceOpen: true });
+      }
+    } else if (selfMatch) {
+      result.push(node);
+    }
+  }
+  return result;
+}
+
+function buildTreeNodeEl(node, depth, workspace, isFiltering) {
+  const li = document.createElement("li");
+  li.className = "ws-tree-node";
+
+  const row = document.createElement("div");
+  row.className = `ws-tree-row ${node.type === "dir" ? "is-dir" : "is-file"}`;
+  row.style.setProperty("--tree-depth", String(depth));
+
+  const mainBtn = document.createElement("button");
+  mainBtn.type = "button";
+  mainBtn.className = "ws-tree-btn";
+  mainBtn.title = node.path || node.name;
+
+  if (node.type === "dir") {
+    const isOpen = isFiltering ? Boolean(node._forceOpen) : expandedTreeDirs.has(node.path);
+    row.dataset.open = isOpen ? "true" : "false";
+    mainBtn.innerHTML = `<span class="ws-tree-caret" aria-hidden="true">▸</span><svg class="ws-tree-icon is-folder" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h3l1.3 1.5H12.5A1.5 1.5 0 0 1 14 6v5.5A1.5 1.5 0 0 1 12.5 13h-9A1.5 1.5 0 0 1 2 11.5v-7Z"/></svg><span class="ws-tree-name"></span>`;
+    mainBtn.querySelector(".ws-tree-name").textContent = node.name;
+    mainBtn.addEventListener("click", () => {
+      if (expandedTreeDirs.has(node.path)) expandedTreeDirs.delete(node.path);
+      else expandedTreeDirs.add(node.path);
+      renderWorkspaceTree(workspace);
+    });
+  } else {
+    mainBtn.innerHTML = `<span class="ws-tree-spacer" aria-hidden="true"></span><svg class="ws-tree-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 2.5h5l3 3V13a.8.8 0 0 1-.8.8H4.8A.8.8 0 0 1 4 13V2.5Z"/><path d="M9 2.5v3h3"/></svg><span class="ws-tree-name"></span>`;
+    mainBtn.querySelector(".ws-tree-name").textContent = node.name;
+    mainBtn.addEventListener("click", () => {
+      if (workspace !== currentWorkingDirectory) return;
+      if (typeof openLiveCanvas === "function") {
+        void openLiveCanvas(node.path, { autoOpen: true });
+      } else {
+        void openArtifactPreview(node.path);
+      }
+    });
+  }
+
+  const locateBtn = document.createElement("button");
+  locateBtn.type = "button";
+  locateBtn.className = "ws-tree-locate";
+  locateBtn.title = "在 Finder 中定位";
+  locateBtn.setAttribute("aria-label", `在 Finder 中定位 ${node.name}`);
+  locateBtn.textContent = "定位";
+  locateBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (workspace !== currentWorkingDirectory) return;
+    revealWorkspaceFile(node.abs_path || node.path);
+  });
+
+  row.append(mainBtn, locateBtn);
+  li.append(row);
+
+  if (node.type === "dir") {
+    const isOpen = isFiltering ? Boolean(node._forceOpen) : expandedTreeDirs.has(node.path);
+    if (isOpen && Array.isArray(node.children) && node.children.length) {
+      const subUl = document.createElement("ul");
+      subUl.className = "ws-tree-children";
+      for (const child of node.children) {
+        subUl.append(buildTreeNodeEl(child, depth + 1, workspace, isFiltering));
+      }
+      li.append(subUl);
+    }
+  }
+  return li;
+}
+
+function renderWorkspaceTree(workspace) {
+  artifactList.replaceChildren();
+  const entries = Array.isArray(cachedWorkspaceTree?.entries) ? cachedWorkspaceTree.entries : [];
+  const filterQuery = ($("#artifactFilterInput")?.value || "").trim().toLowerCase();
+  const filtered = filterTreeNodes(entries, filterQuery);
+  if (!filtered.length) {
+    const empty = document.createElement("li");
+    empty.className = "artifact-empty";
+    empty.textContent = entries.length ? "没有匹配的文件或文件夹" : "当前工作区暂无文件";
+    artifactList.append(empty);
+    return;
+  }
+  for (const node of filtered) {
+    artifactList.append(buildTreeNodeEl(node, 0, workspace, Boolean(filterQuery)));
+  }
+  if (cachedWorkspaceTree?.truncated && !filterQuery) {
+    const note = document.createElement("li");
+    note.className = "ws-tree-truncated";
+    note.textContent = "目录项较多，已展示前 400 项，可输入关键词筛选。";
+    artifactList.append(note);
+  }
+}
+
 async function loadArtifacts() {
   const request = ++artifactRequest;
   const workspace = currentWorkingDirectory;
@@ -2791,57 +3179,31 @@ async function loadArtifacts() {
   const empty = document.createElement("li");
   empty.className = "artifact-empty";
   if (!workspace || !serviceAccessToken) {
-    empty.textContent = "连接并选择工作目录后显示成果";
+    cachedWorkspaceTree = null;
+    empty.textContent = "连接并选择工作目录后显示文件树";
     artifactList.append(empty);
     return;
   }
-  empty.textContent = "正在读取成果…";
+  empty.textContent = "正在读取工作区目录…";
   artifactList.append(empty);
   try {
-    const response = await serviceFetch("/artifacts");
-    if (!response.ok) throw await apiError(response, "读取成果失败");
-    const artifacts = await response.json();
+    const response = await serviceFetch("/workspace/tree");
+    if (!response.ok) throw await apiError(response, "读取工作区目录失败");
+    const tree = await response.json();
     if (request !== artifactRequest || workspace !== currentWorkingDirectory) return;
-    if (!Array.isArray(artifacts)) throw new Error("成果数据格式无效");
-    artifactList.replaceChildren();
-    if (!artifacts.length) {
-      empty.textContent = "当前目录暂无已核验报告";
-      artifactList.append(empty);
-      return;
-    }
-    for (const artifact of artifacts) {
-      const item = document.createElement("li");
-      item.className = "artifact-item";
-      const name = document.createElement("strong");
-      name.textContent = artifact.name;
-      const path = document.createElement("small");
-      path.textContent = artifact.path;
-      const details = document.createElement("small");
-      const size = new Intl.NumberFormat("zh-CN").format(artifact.size_bytes);
-      details.textContent = `${size} 字节 · ${new Date(artifact.modified_at).toLocaleString("zh-CN")}`;
-      const previewBtn = document.createElement("button");
-      previewBtn.type = "button";
-      previewBtn.textContent = "预览";
-      previewBtn.addEventListener("click", () => {
-        if (workspace !== currentWorkingDirectory) return;
-        void openArtifactPreview(artifact.relative_path || artifact.path);
-      });
-      const locate = document.createElement("button");
-      locate.type = "button";
-      locate.textContent = "在 Finder 中定位";
-      locate.addEventListener("click", () => {
-        if (workspace !== currentWorkingDirectory) return;
-        revealWorkspaceFile(artifact.path);
-      });
-      item.append(name, path, details, previewBtn, locate);
-      artifactList.append(item);
-    }
+    cachedWorkspaceTree = tree;
+    renderWorkspaceTree(workspace);
   } catch (error) {
     if (request !== artifactRequest || workspace !== currentWorkingDirectory) return;
+    cachedWorkspaceTree = null;
     empty.textContent = error.message;
     artifactList.replaceChildren(empty);
   }
 }
+
+$("#artifactFilterInput")?.addEventListener("input", () => {
+  renderWorkspaceTree(currentWorkingDirectory);
+});
 
 function beginRecentTask(instruction) {
   currentTask = { instruction, state: "connecting", createdAt: new Date() };
@@ -3461,25 +3823,85 @@ async function syncThreadContextState() {
   syncExecUi();
 })();
 
+const usageToggleBtn = $("#usageToggleBtn");
+const usagePopover = $("#usagePopover");
+const usageCompactSummary = $("#usageCompactSummary");
+
+usageToggleBtn?.addEventListener("click", () => {
+  if (!usagePopover) return;
+  const willOpen = usagePopover.hidden;
+  usagePopover.hidden = !willOpen;
+  usageToggleBtn.setAttribute("aria-expanded", willOpen ? "true" : "false");
+});
+
+function resetUsagePanel() {
+  if (usageRunTokens) usageRunTokens.textContent = "—";
+  if (usageRunCached) usageRunCached.textContent = "—";
+  if (usageRunDuration) usageRunDuration.textContent = "—";
+  if (usageRunCost) usageRunCost.textContent = "—";
+  if (usageThreadTokens) usageThreadTokens.textContent = "—";
+  if (usageThreadDuration) usageThreadDuration.textContent = "—";
+  if (usageThreadCost) usageThreadCost.textContent = "—";
+  if (usageCostBadge) usageCostBadge.textContent = "—";
+  if (usageCompactSummary) usageCompactSummary.textContent = "暂无用量统计";
+  if (usagePopover) usagePopover.hidden = true;
+  if (usageToggleBtn) usageToggleBtn.setAttribute("aria-expanded", "false");
+}
+
+function resetSessionWorkbenchState() {
+  resetUsagePanel();
+  currentDiffRunId = null;
+  if (typeof renderRunDiffPanel === "function") {
+    renderRunDiffPanel({ run_id: null, files: [], total_additions: 0, total_deletions: 0 });
+  }
+  engineeringState.runId = null;
+  engineeringState.files.clear();
+  engineeringState.lastCheck = null;
+  if (typeof renderEngineeringVerify === "function") renderEngineeringVerify();
+  currentCanvasFile = "";
+  if (railCanvasDot) railCanvasDot.hidden = true;
+  if (liveCanvasRefreshBtn) liveCanvasRefreshBtn.hidden = true;
+  if (liveCanvasKind) liveCanvasKind.textContent = "画布";
+  if (liveCanvasPath) {
+    liveCanvasPath.textContent = "尚未选中文件";
+    liveCanvasPath.title = "";
+  }
+  if (liveCanvasBody) {
+    liveCanvasBody.innerHTML = '<div class="live-canvas-empty"><p>当阿序生成或修改 <code>.md</code>、<code>.svg</code>、<code>.html</code>、<code>.csv</code> 文件时，将自动在此实时渲染预览。</p></div>';
+  }
+  if (typeof setRailTab === "function") setRailTab("diff");
+  setRailOpen(false);
+}
+
 async function refreshUsagePanel(targetRunId = null, targetThreadId = threadId) {
   if (!usageRunTokens) return;
+  let compactTokens = null;
+  let compactDuration = null;
+  let compactCacheRate = null;
   try {
     if (targetRunId) {
       const [runResp, ctxResp] = await Promise.all([
         serviceFetch(`/runs/${encodeURIComponent(targetRunId)}`),
         serviceFetch(`/runs/${encodeURIComponent(targetRunId)}/context`).catch(() => null),
       ]);
+      let runInputTokens = null;
       if (runResp.ok) {
         const r = await runResp.json();
+        runInputTokens = r.input_tokens;
         usageRunTokens.textContent = r.total_tokens == null ? "—" : `${r.input_tokens ?? 0} / ${r.output_tokens ?? 0}（${r.total_tokens}）`;
         usageRunDuration.textContent = r.duration_ms == null ? "—" : formatRunDuration(r.duration_ms);
         usageRunCost.textContent = formatCost(r.estimated_cost);
         if (usageCostBadge) usageCostBadge.textContent = r.estimated_cost == null ? "未配价格" : formatCost(r.estimated_cost);
+        compactTokens = r.total_tokens == null ? null : `${formatCompactTokens(r.total_tokens)} tok`;
+        compactDuration = r.duration_ms == null ? null : formatRunDuration(r.duration_ms);
       }
       if (ctxResp && ctxResp.ok) {
         const ctxData = await ctxResp.json();
         const cached = ctxData?.context_debug?.cached_tokens;
         usageRunCached.textContent = cached == null ? "—" : String(cached);
+        if (cached != null && runInputTokens > 0) {
+          compactCacheRate = `缓存 ${Math.min(100, Math.round((Number(cached) / Number(runInputTokens)) * 100))}%`;
+        }
         if (ctxData?.context_debug) updateContextUsageWidget(ctxData.context_debug);
       }
     }
@@ -3490,7 +3912,13 @@ async function refreshUsagePanel(targetRunId = null, targetThreadId = threadId) 
         usageThreadTokens.textContent = m.total_tokens == null ? `${m.runs || 0} 轮` : `${m.total_tokens}（${m.runs || 0} 轮）`;
         usageThreadDuration.textContent = m.duration_ms == null ? "—" : formatRunDuration(m.duration_ms);
         usageThreadCost.textContent = formatCost(m.estimated_cost);
+        if (!compactTokens && m.total_tokens != null) compactTokens = `${formatCompactTokens(m.total_tokens)} tok`;
+        if (!compactDuration && m.duration_ms != null) compactDuration = formatRunDuration(m.duration_ms);
       }
+    }
+    if (usageCompactSummary) {
+      const parts = [compactTokens, compactDuration, compactCacheRate].filter(Boolean);
+      usageCompactSummary.textContent = parts.length ? parts.join(" · ") : "暂无用量统计";
     }
   } catch {
     // 指标读取失败不阻断对话主流程
@@ -5297,6 +5725,10 @@ newChatButton.addEventListener("click", () => {
   closePendingApprovals();
   messages.innerHTML = `<div class="welcome" id="welcome"><img class="welcome-mark" src="./assets/axu-agent-logo.png" alt="" aria-hidden="true"><div class="welcome-copy"><h2>你好，我是阿序 <span aria-hidden="true">✦</span></h2></div></div>`;
   messages.classList.add("empty-state");
+  lastCompletedRunId = null;
+  lastUserInstruction = "";
+  lastUserAttachments = [];
+  resetSessionWorkbenchState();
   setBusy(false);
   setTaskState("idle", "随时待命，开始你的任务吧。");
   input.focus();
@@ -7889,11 +8321,13 @@ confirmAllowAllButton?.addEventListener("click", () => {
 restoreFollowupQueue(threadId);
 
 // ============================================================
-// Phase A: 右侧双标签工作区（变更 Diff + 一键回滚 + 实时画布）
+// Phase A: 右侧三标签工作区（变更 / 文件 / 画布）
 // ============================================================
 const railTabDiff = $("#railTabDiff");
+const railTabFiles = $("#railTabFiles");
 const railTabCanvas = $("#railTabCanvas");
 const railPaneDiff = $("#railPaneDiff");
+const railPaneFiles = $("#railPaneFiles");
 const railPaneCanvas = $("#railPaneCanvas");
 const railDiffCount = $("#railDiffCount");
 const railCanvasDot = $("#railCanvasDot");
@@ -7911,17 +8345,23 @@ let currentDiffRunId = null;
 let currentCanvasFile = "";
 
 function setRailTab(tab) {
-  currentRailTab = tab === "canvas" ? "canvas" : "diff";
+  currentRailTab = tab === "canvas" ? "canvas" : tab === "files" ? "files" : "diff";
   const isDiff = currentRailTab === "diff";
+  const isFiles = currentRailTab === "files";
+  const isCanvas = currentRailTab === "canvas";
   railTabDiff?.classList.toggle("is-active", isDiff);
   railTabDiff?.setAttribute("aria-selected", isDiff ? "true" : "false");
-  railTabCanvas?.classList.toggle("is-active", !isDiff);
-  railTabCanvas?.setAttribute("aria-selected", !isDiff ? "true" : "false");
+  railTabFiles?.classList.toggle("is-active", isFiles);
+  railTabFiles?.setAttribute("aria-selected", isFiles ? "true" : "false");
+  railTabCanvas?.classList.toggle("is-active", isCanvas);
+  railTabCanvas?.setAttribute("aria-selected", isCanvas ? "true" : "false");
   if (railPaneDiff) railPaneDiff.hidden = !isDiff;
-  if (railPaneCanvas) railPaneCanvas.hidden = isDiff;
+  if (railPaneFiles) railPaneFiles.hidden = !isFiles;
+  if (railPaneCanvas) railPaneCanvas.hidden = !isCanvas;
 }
 
 railTabDiff?.addEventListener("click", () => setRailTab("diff"));
+railTabFiles?.addEventListener("click", () => setRailTab("files"));
 railTabCanvas?.addEventListener("click", () => setRailTab("canvas"));
 
 function renderUnifiedDiffLines(diffText) {
@@ -8099,23 +8539,227 @@ rollbackAllRunBtn?.addEventListener("click", () => {
   if (currentDiffRunId) void armOrExecuteRollback(rollbackAllRunBtn, currentDiffRunId, null, "一键回滚本轮改动");
 });
 
-function parseCsvToTable(csvText) {
+function parseCsvLine(line, delimiter = ",") {
+  const cells = [];
+  let cur = "";
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i];
+    if (ch === '"') {
+      if (inQuotes && line[i + 1] === '"') {
+        cur += '"';
+        i += 1;
+      } else {
+        inQuotes = !inQuotes;
+      }
+    } else if (ch === delimiter && !inQuotes) {
+      cells.push(cur.trim());
+      cur = "";
+    } else {
+      cur += ch;
+    }
+  }
+  cells.push(cur.trim());
+  return cells;
+}
+
+function parseCsvToTable(csvText, delimiter = ",") {
   const wrap = document.createElement("div");
   wrap.className = "live-canvas-table-wrap";
   const table = document.createElement("table");
   table.className = "live-canvas-table";
-  const lines = String(csvText || "").trim().split(/\r?\n/).slice(0, 120);
+
+  try {
+    const parsed = JSON.parse(String(csvText || ""));
+    if (parsed && Array.isArray(parsed.columns) && Array.isArray(parsed.rows)) {
+      const theadRow = document.createElement("tr");
+      parsed.columns.forEach((col) => {
+        const th = document.createElement("th");
+        th.textContent = String(col ?? "");
+        theadRow.append(th);
+      });
+      table.append(theadRow);
+      parsed.rows.slice(0, 200).forEach((row) => {
+        const tr = document.createElement("tr");
+        if (Array.isArray(row)) {
+          row.forEach((cell) => {
+            const td = document.createElement("td");
+            td.textContent = cell == null ? "" : String(cell);
+            tr.append(td);
+          });
+        } else if (row && typeof row === "object") {
+          parsed.columns.forEach((col) => {
+            const td = document.createElement("td");
+            const v = row[col];
+            td.textContent = v == null ? "" : String(v);
+            tr.append(td);
+          });
+        }
+        table.append(tr);
+      });
+      wrap.append(table);
+      return wrap;
+    }
+  } catch {
+    // 非 JSON 包装，按原始 CSV 文本解析
+  }
+
+  const lines = String(csvText || "").trim().split(/\r?\n/).filter((l) => l.length > 0).slice(0, 200);
   lines.forEach((line, idx) => {
     const tr = document.createElement("tr");
-    const cells = line.split(",");
+    const cells = parseCsvLine(line, delimiter);
     cells.forEach((cell) => {
       const el = document.createElement(idx === 0 ? "th" : "td");
-      el.textContent = cell.trim().replace(/^"|"$/g, "");
+      el.textContent = cell;
       tr.append(el);
     });
     table.append(tr);
   });
   wrap.append(table);
+  return wrap;
+}
+
+const CANVAS_LANG_META = {
+  py: { label: "Python", group: "python" },
+  js: { label: "JavaScript", group: "js" },
+  mjs: { label: "JavaScript", group: "js" },
+  cjs: { label: "JavaScript", group: "js" },
+  jsx: { label: "JSX", group: "js" },
+  ts: { label: "TypeScript", group: "js" },
+  mts: { label: "TypeScript", group: "js" },
+  tsx: { label: "TSX", group: "js" },
+  vue: { label: "Vue", group: "markup" },
+  css: { label: "CSS", group: "css" },
+  scss: { label: "SCSS", group: "css" },
+  less: { label: "LESS", group: "css" },
+  json: { label: "JSON", group: "json" },
+  yml: { label: "YAML", group: "yaml" },
+  yaml: { label: "YAML", group: "yaml" },
+  toml: { label: "TOML", group: "yaml" },
+  sh: { label: "Shell", group: "shell" },
+  bash: { label: "Shell", group: "shell" },
+  zsh: { label: "Shell", group: "shell" },
+  sql: { label: "SQL", group: "sql" },
+  rs: { label: "Rust", group: "c" },
+  go: { label: "Go", group: "c" },
+  java: { label: "Java", group: "c" },
+  c: { label: "C", group: "c" },
+  h: { label: "C", group: "c" },
+  cpp: { label: "C++", group: "c" },
+  hpp: { label: "C++", group: "c" },
+  xml: { label: "XML", group: "markup" },
+  html: { label: "HTML", group: "markup" },
+  htm: { label: "HTML", group: "markup" },
+  svg: { label: "SVG", group: "markup" },
+  ini: { label: "INI", group: "yaml" },
+};
+
+const CANVAS_KEYWORDS = {
+  python: /\b(?:from|import|as|def|class|return|if|elif|else|for|while|in|not|and|or|is|try|except|finally|with|raise|pass|break|continue|yield|async|await|lambda|None|True|False|global|nonlocal|assert|del)\b/g,
+  js: /\b(?:import|export|from|default|const|let|var|function|return|if|else|for|while|switch|case|break|continue|try|catch|finally|throw|new|class|extends|super|this|async|await|typeof|instanceof|in|of|null|undefined|true|false|interface|type|enum|readonly)\b/g,
+  c: /\b(?:fn|pub|struct|enum|impl|trait|use|mod|let|mut|const|static|return|if|else|for|while|loop|match|break|continue|func|package|import|type|interface|defer|go|select|chan|class|public|private|protected|void|int|float|double|bool|boolean|string|String|true|false|null|nil|nullptr|new|try|catch|throw|async|await)\b/g,
+  shell: /\b(?:if|then|else|elif|fi|for|in|do|done|while|case|esac|function|return|export|local|echo|exit|set|unset|true|false)\b/g,
+  sql: /\b(?:SELECT|FROM|WHERE|INSERT|INTO|VALUES|UPDATE|SET|DELETE|CREATE|TABLE|ALTER|DROP|JOIN|LEFT|RIGHT|INNER|ON|GROUP|BY|ORDER|LIMIT|OFFSET|AS|AND|OR|NOT|NULL|PRIMARY|KEY|INDEX|IF|EXISTS|DISTINCT|COUNT|SUM|AVG|MAX|MIN)\b/gi,
+};
+
+function detectCanvasFormat(relativePath, backendKind) {
+  const name = String(relativePath || "").split("/").pop() || "";
+  const lower = name.toLowerCase();
+  const ext = lower.includes(".") ? lower.split(".").pop() : "";
+
+  if (backendKind === "image") return { mode: "image", label: ext === "svg" ? "SVG" : ext.toUpperCase() || "图像" };
+  if (backendKind === "audio") return { mode: "audio", label: ext.toUpperCase() || "音频" };
+  if (backendKind === "video") return { mode: "video", label: ext.toUpperCase() || "视频" };
+  if (backendKind === "html" || ext === "html" || ext === "htm") return { mode: "html", label: "HTML" };
+  if (backendKind === "markdown" || ext === "md" || ext === "markdown") return { mode: "markdown", label: "Markdown" };
+  if (backendKind === "csv" || ext === "csv") return { mode: "csv", delimiter: ",", label: "CSV" };
+  if (ext === "tsv") return { mode: "csv", delimiter: "\t", label: "TSV" };
+  if (backendKind === "json" || ext === "json") return { mode: "json", label: "JSON", lang: CANVAS_LANG_META.json };
+  if (backendKind === "docx") return { mode: "doc", label: "Word" };
+  if (backendKind === "xlsx") return { mode: "doc", label: "Excel" };
+  if (backendKind === "pdf") return { mode: "doc", label: "PDF" };
+  if (lower === "dockerfile") return { mode: "code", label: "Dockerfile", lang: CANVAS_LANG_META.sh };
+  if (lower === "makefile") return { mode: "code", label: "Makefile", lang: CANVAS_LANG_META.sh };
+  if (CANVAS_LANG_META[ext]) return { mode: "code", label: CANVAS_LANG_META[ext].label, lang: CANVAS_LANG_META[ext] };
+  return { mode: "text", label: ext ? ext.toUpperCase() : "文本" };
+}
+
+function escapeCanvasHtml(str) {
+  return String(str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+function highlightCodeLine(rawLine, group) {
+  const escaped = escapeCanvasHtml(rawLine);
+  if (!group) return escaped;
+
+  const tokens = [];
+  const stash = (cls, text) => {
+    const id = `\u0000T${tokens.length}\u0000`;
+    tokens.push(`<span class="tok-${cls}">${text}</span>`);
+    return id;
+  };
+
+  let s = escaped;
+  if (group === "python" || group === "shell" || group === "yaml") {
+    s = s.replace(/(#.*)$/, (m) => stash("comment", m));
+  } else if (group === "sql") {
+    s = s.replace(/(--.*)$/, (m) => stash("comment", m));
+  } else if (group === "markup") {
+    s = s.replace(/(&lt;!--.*?--&gt;)/g, (m) => stash("comment", m));
+  } else if (group === "js" || group === "c" || group === "css") {
+    s = s.replace(/(\/\/.*)$/, (m) => stash("comment", m));
+    s = s.replace(/(\/\*.*?\*\/)/g, (m) => stash("comment", m));
+  }
+
+  s = s.replace(/(&quot;(?:\\.|[^&]|&(?!quot;))*?&quot;|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`)/g, (m) => stash("string", m));
+  s = s.replace(/("(?:\\.|[^"\\])*")/g, (m) => stash("string", m));
+
+  if (group === "json") {
+    s = s.replace(/\u0000T(\d+)\u0000(?=\s*:)/g, (_, idx) => {
+      tokens[Number(idx)] = tokens[Number(idx)].replace('class="tok-string"', 'class="tok-key"');
+      return `\u0000T${idx}\u0000`;
+    });
+    s = s.replace(/\b(true|false|null)\b/g, (m) => stash("keyword", m));
+  } else if (group === "yaml") {
+    s = s.replace(/^(\s*[A-Za-z0-9_.-]+)(\s*[:=])/g, (_, k, sep) => `${stash("key", k)}${sep}`);
+    s = s.replace(/\b(true|false|null|yes|no)\b/gi, (m) => stash("keyword", m));
+  } else if (group === "css") {
+    s = s.replace(/^(\s*[a-zA-Z-]+)(\s*:)/g, (_, k, sep) => `${stash("key", k)}${sep}`);
+    s = s.replace(/(#[0-9a-fA-F]{3,8})\b/g, (m) => stash("number", m));
+  } else if (group === "markup") {
+    s = s.replace(/(&lt;\/?[a-zA-Z0-9_-]+)/g, (m) => stash("keyword", m));
+  } else if (CANVAS_KEYWORDS[group]) {
+    if (group === "python") {
+      s = s.replace(/(^|\s)(@[A-Za-z_][A-Za-z0-9_.]*)/g, (_, sp, dec) => `${sp}${stash("decorator", dec)}`);
+    }
+    s = s.replace(CANVAS_KEYWORDS[group], (m) => stash("keyword", m));
+  }
+
+  s = s.replace(/\b(\d+(?:\.\d+)?)\b/g, (m) => stash("number", m));
+  return s.replace(/\u0000T(\d+)\u0000/g, (_, idx) => tokens[Number(idx)] || "");
+}
+
+function renderCanvasCodeView(content, langGroup) {
+  const wrap = document.createElement("div");
+  wrap.className = "live-canvas-code-wrap";
+  const lines = String(content || "").replace(/\r\n/g, "\n").split("\n");
+  const frag = document.createDocumentFragment();
+  for (let i = 0; i < lines.length; i += 1) {
+    const row = document.createElement("div");
+    row.className = "live-canvas-code-line";
+    const num = document.createElement("span");
+    num.className = "live-canvas-line-no";
+    num.textContent = String(i + 1);
+    const code = document.createElement("span");
+    code.className = "live-canvas-line-code";
+    code.innerHTML = highlightCodeLine(lines[i], langGroup) || " ";
+    row.append(num, code);
+    frag.append(row);
+  }
+  wrap.append(frag);
   return wrap;
 }
 
@@ -8143,36 +8787,108 @@ async function openLiveCanvas(relativePath, { autoOpen = true } = {}) {
       return;
     }
     const data = await resp.json();
-    if (liveCanvasKind) {
-      const kindMap = { markdown: "Markdown", html: "HTML 沙箱", image: "SVG / 图像", csv: "CSV 表格", json: "JSON", text: "文本" };
-      liveCanvasKind.textContent = kindMap[data.kind] || data.kind || "画布";
-    }
+    const fmt = detectCanvasFormat(data.relative_path || relativePath, data.kind);
+    if (liveCanvasKind) liveCanvasKind.textContent = fmt.label;
+
     liveCanvasBody.replaceChildren();
-    if (data.kind === "html") {
-      const iframe = document.createElement("iframe");
-      iframe.className = "live-canvas-iframe";
-      iframe.setAttribute("sandbox", "");
-      iframe.setAttribute("title", data.name || relativePath);
-      iframe.srcdoc = data.content || "";
-      liveCanvasBody.append(iframe);
-    } else if (data.kind === "image" && data.data_url) {
+    liveCanvasBody.dataset.mode = fmt.mode;
+
+    if (fmt.mode === "html") {
+      let showSource = false;
+      const bar = document.createElement("div");
+      bar.className = "live-canvas-subbar";
+      const renderBtn = document.createElement("button");
+      renderBtn.type = "button";
+      renderBtn.className = "live-canvas-mode-btn is-active";
+      renderBtn.textContent = "预览";
+      const srcBtn = document.createElement("button");
+      srcBtn.type = "button";
+      srcBtn.className = "live-canvas-mode-btn";
+      srcBtn.textContent = "源码";
+      bar.append(renderBtn, srcBtn);
+
+      const stage = document.createElement("div");
+      stage.className = "live-canvas-stage";
+      const renderHtmlStage = () => {
+        stage.replaceChildren();
+        renderBtn.classList.toggle("is-active", !showSource);
+        srcBtn.classList.toggle("is-active", showSource);
+        if (showSource) {
+          stage.append(renderCanvasCodeView(data.content || "", "markup"));
+        } else {
+          const iframe = document.createElement("iframe");
+          iframe.className = "live-canvas-iframe";
+          iframe.setAttribute("sandbox", "");
+          iframe.setAttribute("title", data.name || relativePath);
+          iframe.srcdoc = data.content || "";
+          stage.append(iframe);
+        }
+      };
+      renderBtn.addEventListener("click", () => { showSource = false; renderHtmlStage(); });
+      srcBtn.addEventListener("click", () => { showSource = true; renderHtmlStage(); });
+      renderHtmlStage();
+      liveCanvasBody.append(bar, stage);
+    } else if (fmt.mode === "image" && data.data_url) {
+      const box = document.createElement("div");
+      box.className = "live-canvas-media-wrap";
       const img = document.createElement("img");
       img.className = "live-canvas-svg";
       img.src = data.data_url;
       img.alt = data.name || relativePath;
-      liveCanvasBody.append(img);
-    } else if (data.kind === "markdown" && typeof renderMarkdown === "function") {
+      box.append(img);
+      liveCanvasBody.append(box);
+    } else if (fmt.mode === "audio" && data.data_url) {
+      const box = document.createElement("div");
+      box.className = "live-canvas-media-wrap";
+      const audio = document.createElement("audio");
+      audio.controls = true;
+      audio.src = data.data_url;
+      audio.style.width = "100%";
+      box.append(audio);
+      liveCanvasBody.append(box);
+    } else if (fmt.mode === "video" && data.data_url) {
+      const box = document.createElement("div");
+      box.className = "live-canvas-media-wrap";
+      const video = document.createElement("video");
+      video.controls = true;
+      video.src = data.data_url;
+      video.className = "live-canvas-svg";
+      box.append(video);
+      liveCanvasBody.append(box);
+    } else if (fmt.mode === "markdown" && typeof renderMarkdown === "function") {
       const mdBox = document.createElement("div");
-      mdBox.className = "markdown-body";
+      mdBox.className = "markdown-body live-canvas-markdown";
       mdBox.replaceChildren(renderMarkdown(data.content || ""));
       liveCanvasBody.append(mdBox);
-    } else if (data.kind === "csv") {
-      liveCanvasBody.append(parseCsvToTable(data.content || ""));
+    } else if (fmt.mode === "csv") {
+      liveCanvasBody.append(parseCsvToTable(data.content || "", fmt.delimiter || ","));
+    } else if (fmt.mode === "json") {
+      let pretty = data.content || "";
+      try {
+        pretty = JSON.stringify(JSON.parse(pretty), null, 2);
+      } catch {
+        // 保留原始文本
+      }
+      liveCanvasBody.append(renderCanvasCodeView(pretty, "json"));
+    } else if (fmt.mode === "code") {
+      liveCanvasBody.append(renderCanvasCodeView(data.content || "", fmt.lang?.group || null));
+    } else if (fmt.mode === "doc") {
+      const docBox = document.createElement("div");
+      docBox.className = "live-canvas-doc-text";
+      docBox.textContent = data.content || "（文档内容为空）";
+      liveCanvasBody.append(docBox);
     } else {
-      const pre = document.createElement("pre");
-      pre.className = "run-diff-code";
-      pre.textContent = data.content || "";
-      liveCanvasBody.append(pre);
+      const txtBox = document.createElement("pre");
+      txtBox.className = "live-canvas-plain-text";
+      txtBox.textContent = data.content || "";
+      liveCanvasBody.append(txtBox);
+    }
+
+    if (data.truncated) {
+      const note = document.createElement("div");
+      note.className = "live-canvas-truncated";
+      note.textContent = "文件较大，画布已展示前段内容。";
+      liveCanvasBody.append(note);
     }
   } catch {
     // 忽略瞬态错误

@@ -109,8 +109,10 @@ window.WebSocket = MockWS;
 def handle_route(route):
     url = urllib.parse.urlparse(route.request.url)
     p = url.path
-    if p.startswith(("/threads", "/artifacts", "/previews", "/runs", "/dev-tasks", "/repair/recover", "/metrics", "/memories", "/workspaces/rules", "/skills", "/mcp", "/settings/runtime", "/data/usage", "/model/")):
-        if p == "/dev-tasks":
+    if p.startswith(("/threads", "/artifacts", "/workspace/tree", "/previews", "/runs", "/dev-tasks", "/repair/recover", "/metrics", "/memories", "/workspaces/rules", "/skills", "/mcp", "/settings/runtime", "/data/usage", "/model/")):
+        if p == "/workspace/tree":
+            body = {"root": "/tmp/ws", "name": "ws", "truncated": False, "total_files": 1, "entries": [{"name": "README.md", "path": "README.md", "abs_path": "/tmp/ws/README.md", "type": "file", "size_bytes": 12}]}
+        elif p == "/dev-tasks":
             body = {"items": [{"task_id": "task-smoke", "title": "冒烟任务", "status": "verified", "plan_version": 1, "scope_version": 1}]}
         elif p == "/dev-tasks/task-smoke/report":
             body = {"sync_state": "ready", "plan_version": 1, "scope_version": 1, "report": {"acceptance_items": [], "screenshots": [], "diffs": []}}

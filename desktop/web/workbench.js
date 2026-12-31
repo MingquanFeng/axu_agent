@@ -6977,6 +6977,9 @@ document.querySelectorAll("[data-tauri-drag-region]").forEach((region) => {
     if (event.button !== 0 || event.detail !== 1) return;
     if (document.documentElement.classList.contains("platform-windows") && region.id === "chatSessionHeader") return;
     if (event.target.closest("button, a, input, select, textarea, [role='button']")) return;
+    // 阻止 WKWebView 在拖拽窗口时触发页面文字选区，并清除残留选区
+    event.preventDefault();
+    window.getSelection?.()?.removeAllRanges?.();
     if (window.parent !== window) {
       window.parent.postMessage({ type: "axu-agent.start-dragging" }, window.location.origin);
     }

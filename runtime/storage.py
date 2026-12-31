@@ -304,6 +304,17 @@ class RuntimeStore:
                     )
                     """
                 )
+                # 上下文工程：会话级用户手动钉住约束与手动 /compact 或交接摘要持久化。
+                connection.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS thread_context_state (
+                        thread_id TEXT PRIMARY KEY,
+                        pinned_constraints_json TEXT NOT NULL DEFAULT '[]',
+                        compact_summary TEXT NOT NULL DEFAULT '',
+                        updated_at REAL NOT NULL
+                    )
+                    """
+                )
                 try:
                     connection.execute(
                         """
@@ -1663,6 +1674,79 @@ class RuntimeStore:
                         )
             except sqlite3.OperationalError:
                 pass
+
+    def get_thread_context_state(self, thread_id: str) -> dict:
+        """读取会话的手动钉住约束与手动 /compact 摘要。"""
+        tid = (thread_id or "").strip()
+        if not tid:
+            return {"thread_id": "", "pinned_constraints": [], "compact_summary": ""}
+        self.initialize()
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT pinned_constraints_json, compact_summary FROM thread_context_state WHERE thread_id = ?",
+                (tid,),
+            ).fetchone()
+        if not row:
+            return {"thread_id": tid, "pinned_constraints": [], "compact_summary": ""}
+        try:
+            pinned = json.loads(row["pinned_constraints_json"] or "[]")
+            if not isinstance(pinned, list):
+                pinned = []
+        except Exception:
+            pinned = []
+        return {
+            "thread_id": tid,
+            "pinned_constraints": [str(x).strip()[:200] for x in pinned if str(x).strip()][:10],
+            "compact_summary": str(row["compact_summary"] or ""),
+        }
+
+    def set_thread_pinned_constraints(self, thread_id: str, constraints: list[str]) -> dict:
+        """保存会话的手动钉住约束列表（最多 10 条）。"""
+        tid = (thread_id or "").strip()
+        cleaned = list(dict.fromkeys(" ".join(str(x).split())[:200] for x in constraints if str(x).strip()))[:10]
+        now = time.time()
+        self.initialize()
+        with self._connect() as connection:
+            existing = connection.execute(
+                "SELECT compact_summary FROM thread_context_state WHERE thread_id = ?",
+                (tid,),
+            ).fetchone()
+            summary = str(existing["compact_summary"] or "") if existing else ""
+            connection.execute(
+                """
+                INSERT INTO thread_context_state(thread_id, pinned_constraints_json, compact_summary, updated_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(thread_id) DO UPDATE SET
+                    pinned_constraints_json = excluded.pinned_constraints_json,
+                    updated_at = excluded.updated_at
+                """,
+                (tid, json.dumps(cleaned, ensure_ascii=False), summary, now),
+            )
+        return {"thread_id": tid, "pinned_constraints": cleaned, "compact_summary": summary}
+
+    def set_thread_compact_summary(self, thread_id: str, summary: str) -> dict:
+        """保存会话的手动 /compact 摘要或交接现场笔记。"""
+        tid = (thread_id or "").strip()
+        cleaned = (summary or "").strip()[:4_000]
+        now = time.time()
+        self.initialize()
+        with self._connect() as connection:
+            existing = connection.execute(
+                "SELECT pinned_constraints_json FROM thread_context_state WHERE thread_id = ?",
+                (tid,),
+            ).fetchone()
+            pinned_json = str(existing["pinned_constraints_json"] or "[]") if existing else "[]"
+            connection.execute(
+                """
+                INSERT INTO thread_context_state(thread_id, pinned_constraints_json, compact_summary, updated_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(thread_id) DO UPDATE SET
+                    compact_summary = excluded.compact_summary,
+                    updated_at = excluded.updated_at
+                """,
+                (tid, pinned_json, cleaned, now),
+            )
+        return self.get_thread_context_state(tid)
 
     def get_thread_meta(self, thread_ids: list[str]) -> dict[str, dict]:
         """批量读取会话自定义标题与置顶状态。"""

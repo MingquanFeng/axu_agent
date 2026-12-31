@@ -21,6 +21,8 @@
 
 from __future__ import annotations
 
+import os
+
 # Any：typing 的任意类型标注，用于描述钩子的返回值。
 import json
 from typing import Any
@@ -415,7 +417,12 @@ def _llm_digest(groups: list[list[Any]]) -> str:
         elif isinstance(message, (HumanMessage, AIMessage)) and isinstance(message.content, str) and message.content.strip():
             role = "用户" if isinstance(message, HumanMessage) else "助手"
             lines.append(f"[{role}] {_single_line_preview(message.content, 400)}")
-    transcript = "\n".join(lines)[-12_000:]  # 偏向保留较近的内容
+    full_transcript = "\n".join(lines)
+    if len(full_transcript) > 12_000:
+        # 首尾采样：保留早期目标/架构决策（前 4k）与较近进展（后 8k），避免尾部切片丢掉早期决策
+        transcript = full_transcript[:4_000] + "\n…（中间省略较早背景）…\n" + full_transcript[-8_000:]
+    else:
+        transcript = full_transcript
     if not transcript:
         return ""
     key = hashlib.sha256(transcript.encode("utf-8")).hexdigest()
@@ -442,22 +449,41 @@ def _compact_messages_for_budget(
     system_message: SystemMessage,
     *,
     budget: int | None = None,
+    recent_budget_override: int | None = None,
     file_digests: dict[str, dict[str, Any]] | None = None,
     stale_files: list[str] | None = None,
     constraints: list[str] | None = None,
     extra_messages: list[Any] | None = None,
+    calibration_ratio: float = 1.0,
+    rolling_state: dict[str, Any] | None = None,
+    manual_summary: str = "",
 ) -> list[Any]:
-    """当单次请求消息与系统提示超过预算时，仅对本次请求压缩较早轮次。"""
+    """当单次请求消息与系统提示超过预算时，仅对本次请求压缩较早轮次（支持增量滚动摘要与前缀缓存稳定）。"""
     from ..config import RUNTIME as _RT
+    from ..context_ops import estimate_messages_tokens
 
     effective_budget = int(budget if budget is not None else getattr(_RT, "context_input_budget", CONTEXT_INPUT_BUDGET))
-    recent_budget = int(getattr(_RT, "recent_history_budget", RECENT_HISTORY_BUDGET))
+    recent_budget = int(
+        recent_budget_override
+        if recent_budget_override is not None
+        else getattr(_RT, "recent_history_budget", RECENT_HISTORY_BUDGET)
+    )
     tail = list(extra_messages or [])
-    if count_tokens_approximately([system_message, *messages, *tail]) <= effective_budget:
+
+    def _est(msgs: list[Any]) -> int:
+        # 结合 LangChain 近似计数与校准后的中英/代码加权估算，取保守偏大值防止超窗
+        approx = count_tokens_approximately(msgs)
+        if calibration_ratio != 1.0:
+            return max(approx, estimate_messages_tokens(msgs, calibration_ratio=calibration_ratio))
+        return approx
+
+    if not manual_summary and _est([system_message, *messages, *tail]) <= effective_budget:
         return messages
 
     groups = _split_turn_groups(messages)
     if len(groups) <= 1:
+        if manual_summary:
+            return [HumanMessage(content=manual_summary, name="context_summary"), *messages]
         return messages
 
     kept_groups = [groups[-1]]
@@ -465,7 +491,7 @@ def _compact_messages_for_budget(
     while split_index > 0:
         candidate_group = groups[split_index - 1]
         candidate_kept = [msg for group in [candidate_group, *kept_groups] for msg in group]
-        if count_tokens_approximately(candidate_kept) > recent_budget:
+        if _est(candidate_kept) > recent_budget:
             break
         summary_preview = HumanMessage(
             content=_summarize_turn_groups(
@@ -476,23 +502,66 @@ def _compact_messages_for_budget(
             ),
             name="context_summary",
         )
-        if count_tokens_approximately([system_message, summary_preview, *candidate_kept, *tail]) > effective_budget:
+        if _est([system_message, summary_preview, *candidate_kept, *tail]) > effective_budget:
             break
         kept_groups.insert(0, candidate_group)
         split_index -= 1
 
     if split_index == 0:
+        if manual_summary:
+            return [HumanMessage(content=manual_summary, name="context_summary"), *messages]
         return messages
 
-    summary_text = _summarize_turn_groups(
-        groups[:split_index],
-        file_digests=file_digests,
-        stale_files=stale_files,
-        constraints=constraints,
-    )
-    digest = _llm_digest(groups[:split_index])
-    if digest:
-        summary_text += "\n【模型补充摘要（仅供参考，与用户约束冲突时以约束为准）】\n" + digest
+    # 增量滚动摘要 + 固定前缀缓存稳定：若截断点未变且无新增约束变化，直接复用字节级一致的旧摘要
+    prev_summary = str((rolling_state or {}).get("summary") or "")
+    prev_cutoff = int((rolling_state or {}).get("cutoff") or 0)
+    prev_constraints = list((rolling_state or {}).get("constraints") or [])
+    cur_constraints = list(constraints or [])
+
+    if (
+        rolling_state is not None
+        and not manual_summary
+        and prev_summary
+        and prev_cutoff == split_index
+        and prev_constraints == cur_constraints
+    ):
+        summary_text = prev_summary
+    elif (
+        rolling_state is not None
+        and not manual_summary
+        and prev_summary
+        and 0 < prev_cutoff < split_index
+    ):
+        # 增量合并：保留已有滚动摘要并仅压缩新增溢出轮次，避免全量重算和丢失中段信息
+        delta_groups = groups[prev_cutoff:split_index]
+        delta_text = _summarize_turn_groups(
+            delta_groups,
+            file_digests=file_digests,
+            stale_files=stale_files,
+            constraints=cur_constraints,
+        )
+        delta_digest = _llm_digest(delta_groups)
+        if delta_digest:
+            delta_text += "\n【新增轮次模型补充摘要】\n" + delta_digest
+        summary_text = (prev_summary + "\n\n[增量压缩合并]\n" + delta_text)[-4_500:]
+    else:
+        summary_text = _summarize_turn_groups(
+            groups[:split_index],
+            file_digests=file_digests,
+            stale_files=stale_files,
+            constraints=cur_constraints,
+        )
+        digest = _llm_digest(groups[:split_index])
+        if digest:
+            summary_text += "\n【模型补充摘要（仅供参考，与用户约束冲突时以约束为准）】\n" + digest
+        if manual_summary:
+            summary_text = manual_summary + "\n\n" + summary_text
+
+    if rolling_state is not None:
+        rolling_state["summary"] = summary_text
+        rolling_state["cutoff"] = split_index
+        rolling_state["constraints"] = cur_constraints
+
     summary_message = HumanMessage(
         content=summary_text,
         name="context_summary",
@@ -915,7 +984,46 @@ class ContextInjectionMiddleware(AgentMiddleware):
         if ctx.plan_state.terminated_by_user or getattr(ctx, "force_final_answer", False):
             available_tools = []
 
-        from ..config import RUNTIME, disabled_tool_names
+        from ..config import MODEL, RUNTIME, disabled_tool_names
+        from ..context_ops import (
+            build_repo_map,
+            compute_adaptive_budget,
+            compute_top_context_consumers,
+            deduplicate_read_tool_messages,
+            downgrade_old_image_messages,
+            estimate_text_tokens,
+            infer_task_phase,
+        )
+
+        # 按任务阶段动态注入阶段提示 + 子 Agent 上下文隔离引导
+        instruction_text = latest.content if latest is not None and isinstance(latest.content, str) else ""
+        req_state = getattr(request, "state", None)
+        task_phase, phase_hint = infer_task_phase(req_state.get("todos") if isinstance(req_state, dict) else None, instruction_text)
+        if phase_hint:
+            extra += f"\n\n[任务阶段指引]\n{phase_hint}"
+
+        # 轻量 Repo Map：仅在开发/全量工具档且尚无大量已读文件时注入工作区骨架
+        repo_map_part = ""
+        if active_profile in {"coding", "all"} and ctx.workspace and len(ctx.file_digests) < 4:
+            repo_map_part = build_repo_map(ctx.workspace, max_chars=2_400)
+            if repo_map_part:
+                extra += f"\n\n{repo_map_part}"
+
+        # 加载会话持久化元数据中的手动钉住约束与手动 /compact 摘要（零异常回退）
+        all_pinned = list(dict.fromkeys([*ctx.pinned_constraints, *ctx.key_constraints]))
+        if ctx.thread_id:
+            try:
+                from runtime.storage import get_runtime_store
+                meta = get_runtime_store().get_thread_context_state(ctx.thread_id)
+                for c in meta.get("pinned_constraints") or []:
+                    if c and c not in all_pinned:
+                        all_pinned.append(c)
+                if meta.get("compact_summary") and not ctx.manual_compact_summary:
+                    ctx.manual_compact_summary = str(meta["compact_summary"])
+            except Exception:
+                pass
+        if all_pinned:
+            extra += "\n\n[用户手动钉住的必须遵守规则]\n" + "\n".join(f"- {c}" for c in all_pinned[-10:])
 
         disabled_now = disabled_tool_names()
         if disabled_now:
@@ -939,14 +1047,44 @@ class ContextInjectionMiddleware(AgentMiddleware):
                 and not (isinstance(message.content, list) and message.content)
             )
         ]
+        # 1) 折叠重复只读工具结果；2) 将更早轮次图片降级为文字占位
+        deduped_messages, deduped_count = deduplicate_read_tool_messages(filtered_messages)
+        slim_messages, downgraded_images = downgrade_old_image_messages(deduped_messages)
+
+        # 按当前模型上下文窗口自适应预算（若环境变量显式指定或测试注入了非默认值，则以配置为准）
+        cfg_budget = int(getattr(RUNTIME, "context_input_budget", CONTEXT_INPUT_BUDGET))
+        cfg_recent = int(getattr(RUNTIME, "recent_history_budget", RECENT_HISTORY_BUDGET))
+        explicit_budget = bool(os.environ.get("CONTEXT_INPUT_BUDGET")) or cfg_budget != CONTEXT_INPUT_BUDGET
+        explicit_recent = bool(os.environ.get("RECENT_HISTORY_BUDGET")) or cfg_recent != RECENT_HISTORY_BUDGET
+        eff_budget, eff_recent, model_window = compute_adaptive_budget(
+            MODEL.model,
+            MODEL.provider,
+            cfg_budget,
+            cfg_recent,
+            explicit_budget=explicit_budget,
+            explicit_recent=explicit_recent,
+        )
+
+        rolling_state = {
+            "summary": ctx.rolling_summary,
+            "cutoff": ctx.rolling_summary_cutoff,
+            "constraints": list(all_pinned),
+        }
         compacted_messages = _compact_messages_for_budget(
-            filtered_messages,
+            slim_messages,
             system_message,
+            budget=eff_budget,
+            recent_budget_override=eff_recent,
             file_digests=ctx.file_digests,
             stale_files=stale_files,
-            constraints=ctx.key_constraints,
+            constraints=all_pinned,
             extra_messages=[dynamic_hint] if dynamic_hint is not None else None,
+            calibration_ratio=ctx.token_calibration_ratio,
+            rolling_state=rolling_state,
+            manual_summary=ctx.manual_compact_summary,
         )
+        ctx.rolling_summary = str(rolling_state.get("summary") or "")
+        ctx.rolling_summary_cutoff = int(rolling_state.get("cutoff") or 0)
         sent_messages = [*compacted_messages, dynamic_hint] if dynamic_hint is not None else compacted_messages
         summary_msg = next(
             (m for m in compacted_messages if isinstance(m, HumanMessage) and m.name == "context_summary"),
@@ -958,8 +1096,17 @@ class ContextInjectionMiddleware(AgentMiddleware):
         estimated_input_tokens = count_tokens_approximately([system_message, *sent_messages])
         instructions_and_tools_tokens = system_tokens_approx + tool_tokens_approx
         conversation_tokens = max(0, estimated_input_tokens - system_tokens_approx)
-        budget_tokens = int(getattr(RUNTIME, "context_input_budget", CONTEXT_INPUT_BUDGET))
+        budget_tokens = eff_budget
         metrics_snap = ctx.metrics.snapshot()
+        dynamic_hint_tokens = estimate_text_tokens(hint_text) if hint_text else 0
+        top_consumers = compute_top_context_consumers(
+            system_tokens=system_tokens_approx,
+            tool_tokens=tool_tokens_approx,
+            tool_count=len(available_tools),
+            messages=compacted_messages,
+            dynamic_hint_tokens=dynamic_hint_tokens,
+            calibration_ratio=ctx.token_calibration_ratio,
+        )
         ctx.context_debug = {
             "system_chars": len(system_message.text or ""),
             "system_tokens_approx": system_tokens_approx,
@@ -975,6 +1122,8 @@ class ContextInjectionMiddleware(AgentMiddleware):
             "memory_chars": len(memory_part),
             "knowledge_injected": bool(knowledge_part),
             "knowledge_chars": len(knowledge_part),
+            "repo_map_chars": len(repo_map_part),
+            "task_phase": task_phase,
             "raw_messages_count": len(request.messages),
             "filtered_messages_count": len(filtered_messages),
             "sent_messages_count": len(sent_messages),
@@ -982,6 +1131,14 @@ class ContextInjectionMiddleware(AgentMiddleware):
             "compacted_summary_chars": len(str(summary_msg.content)) if summary_msg is not None else 0,
             "estimated_input_tokens": estimated_input_tokens,
             "budget_tokens": budget_tokens,
+            "model_window": model_window,
+            "calibration_ratio": ctx.token_calibration_ratio,
+            "deduped_count": deduped_count,
+            "downgraded_images": downgraded_images,
+            "offloaded_count": len(ctx.offloaded_tools),
+            "offloaded_tools": list(ctx.offloaded_tools[-8:]),
+            "pinned_constraints": list(all_pinned[-10:]),
+            "top_consumers": top_consumers,
             "available_tools_count": len(available_tools),
             "tool_count": len(available_tools),
             "tool_schema_chars": schema_chars,
@@ -1117,15 +1274,28 @@ class TimingMiddleware(AgentMiddleware):
             inst_tools = int(ctx.context_debug.get("instructions_and_tools_tokens") or 0)
             est_total = int(ctx.context_debug.get("estimated_input_tokens") or 0) + int(ctx.context_debug.get("tool_tokens_approx") or 0)
             actual_in = usage.get("input_tokens")
+            if isinstance(actual_in, int) and actual_in > 0 and est_total > 0:
+                from ..context_ops import update_calibration_ratio
+                ctx.token_calibration_ratio = update_calibration_ratio(
+                    ctx.token_calibration_ratio, est_total, actual_in
+                )
             used_tokens = int(actual_in) if isinstance(actual_in, int) and actual_in > 0 else est_total
             if inst_tools > used_tokens:
                 inst_tools = used_tokens
             conv_tokens = max(0, used_tokens - inst_tools)
             avail_tokens = max(0, budget_tokens - used_tokens)
+            cached_now = usage.get("cached_tokens")
+            cache_hit_rate = (
+                round(min(1.0, cached_now / float(used_tokens)), 3)
+                if isinstance(cached_now, int) and cached_now >= 0 and used_tokens > 0
+                else None
+            )
             ctx.context_debug["last_input_tokens"] = used_tokens
             ctx.context_debug["instructions_and_tools_tokens"] = inst_tools
             ctx.context_debug["conversation_tokens"] = conv_tokens
             ctx.context_debug["available_tokens"] = avail_tokens
+            ctx.context_debug["cache_hit_rate"] = cache_hit_rate
+            ctx.context_debug["calibration_ratio"] = ctx.token_calibration_ratio
             try:
                 from langgraph.config import get_stream_writer
 
@@ -1135,11 +1305,19 @@ class TimingMiddleware(AgentMiddleware):
                         "type": "context.usage",
                         "used_tokens": used_tokens,
                         "budget_tokens": budget_tokens,
+                        "model_window": int(ctx.context_debug.get("model_window") or budget_tokens),
                         "instructions_and_tools_tokens": inst_tools,
                         "conversation_tokens": conv_tokens,
                         "available_tokens": avail_tokens,
                         "compacted": bool(ctx.context_debug.get("compacted")),
-                        "cached_tokens": usage.get("cached_tokens"),
+                        "cached_tokens": cached_now,
+                        "cache_hit_rate": cache_hit_rate,
+                        "calibration_ratio": ctx.token_calibration_ratio,
+                        "offloaded_count": int(ctx.context_debug.get("offloaded_count") or 0),
+                        "deduped_count": int(ctx.context_debug.get("deduped_count") or 0),
+                        "downgraded_images": int(ctx.context_debug.get("downgraded_images") or 0),
+                        "top_consumers": list(ctx.context_debug.get("top_consumers") or []),
+                        "pinned_constraints": list(ctx.context_debug.get("pinned_constraints") or []),
                         "tool_count": int(ctx.context_debug.get("tool_count") or 0),
                         "sent_messages_count": int(ctx.context_debug.get("sent_messages_count") or 0),
                     })
@@ -1180,6 +1358,24 @@ class TimingMiddleware(AgentMiddleware):
                 for raw_line in result.content.splitlines():
                     if raw_line.startswith("- **") and ("先筛选后分页" in raw_line or "工作区隔离" in raw_line or "前端翻页状态" in raw_line):
                         ctx.record_constraint(raw_line.lstrip("- ").strip())
+        # 超大工具输出自动落盘至 .axu/scratch/（含失败日志结构化压缩），避免撑爆上下文或诱发重读死循环
+        if isinstance(result, ToolMessage) and isinstance(result.content, str) and ctx.workspace:
+            from ..context_ops import offload_large_tool_output
+            threshold = int(os.environ.get("CONTEXT_OFFLOAD_CHARS", "16000") or 16000)
+            args = tool_call.get("args") if isinstance(tool_call.get("args"), dict) else {}
+            offloaded_text, meta = offload_large_tool_output(
+                result.content,
+                tool_name=name,
+                call_id=call_id,
+                workspace=ctx.workspace,
+                tool_args=args,
+                threshold=threshold,
+            )
+            if meta is not None:
+                ctx.offloaded_tools.append(meta)
+                if len(ctx.offloaded_tools) > 20:
+                    ctx.offloaded_tools = ctx.offloaded_tools[-20:]
+                result = result.model_copy(update={"content": offloaded_text})
         ctx.metrics.record_tool(duration_ms, error=failed)
         self._save_call(ctx, {"call_id": call_id, "kind": "tool", "name": name,
                               "status": "failed" if failed else "succeeded",

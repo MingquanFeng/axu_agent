@@ -3103,11 +3103,90 @@ function updateContextUsageWidget(snapshot = null) {
     if (snapshot.tool_count) bits.push(`工具 ${snapshot.tool_count} 个`);
     if (snapshot.sent_messages_count) bits.push(`消息 ${snapshot.sent_messages_count} 条`);
     if (snapshot.cached_tokens != null && Number(snapshot.cached_tokens) > 0) {
-      bits.push(`缓存命中 ${formatCompactTokens(snapshot.cached_tokens)}`);
+      const rate = snapshot.cache_hit_rate != null ? ` (${Math.round(Number(snapshot.cache_hit_rate) * 100)}%)` : "";
+      bits.push(`缓存命中 ${formatCompactTokens(snapshot.cached_tokens)}${rate}`);
     }
-    if (snapshot.compacted) bits.push("已自动压缩");
+    if (Number(snapshot.offloaded_count) > 0) bits.push(`已落盘 ${snapshot.offloaded_count}`);
+    if (Number(snapshot.deduped_count) > 0) bits.push(`已折叠 ${snapshot.deduped_count}`);
+    if (Number(snapshot.downgraded_images) > 0) bits.push(`图降级 ${snapshot.downgraded_images}`);
+    if (snapshot.compacted) bits.push("已压缩");
     metaEl.textContent = bits.length ? bits.join(" · ") : "上下文实时统计";
   }
+
+  const consumersEl = $("#contextTopConsumers");
+  if (consumersEl && Array.isArray(snapshot.top_consumers)) {
+    consumersEl.replaceChildren();
+    if (!snapshot.top_consumers.length) {
+      const li = document.createElement("li");
+      li.className = "context-empty-tip";
+      li.textContent = "暂无占用明细";
+      consumersEl.append(li);
+    } else {
+      for (const item of snapshot.top_consumers) {
+        const li = document.createElement("li");
+        const label = document.createElement("span");
+        label.textContent = String(item.label || "");
+        label.title = label.textContent;
+        const val = document.createElement("strong");
+        val.textContent = formatCompactTokens(item.tokens);
+        li.append(label, val);
+        consumersEl.append(li);
+      }
+    }
+  }
+
+  if (Array.isArray(snapshot.pinned_constraints)) {
+    renderPinnedConstraints(snapshot.pinned_constraints);
+  }
+}
+
+function renderPinnedConstraints(list) {
+  const el = $("#contextPinnedList");
+  if (!el) return;
+  el.replaceChildren();
+  const items = Array.isArray(list) ? list : [];
+  if (!items.length) {
+    const li = document.createElement("li");
+    li.className = "context-empty-tip";
+    li.textContent = "暂无手动钉住规则";
+    el.append(li);
+    return;
+  }
+  for (const text of items) {
+    const li = document.createElement("li");
+    const span = document.createElement("span");
+    span.textContent = String(text);
+    const rm = document.createElement("button");
+    rm.type = "button";
+    rm.textContent = "×";
+    rm.title = "移除钉住规则";
+    rm.addEventListener("click", async () => {
+      if (!threadId) return;
+      try {
+        const res = await serviceFetch(
+          `/threads/${encodeURIComponent(threadId)}/pin-constraint?text=${encodeURIComponent(text)}`,
+          { method: "DELETE" },
+        );
+        if (res.ok) {
+          const data = await res.json();
+          renderPinnedConstraints(data.pinned_constraints || []);
+        }
+      } catch (_) {}
+    });
+    li.append(span, rm);
+    el.append(li);
+  }
+}
+
+async function syncThreadContextState() {
+  if (!threadId) return;
+  try {
+    const res = await serviceFetch(`/threads/${encodeURIComponent(threadId)}/context-state`);
+    if (res.ok) {
+      const data = await res.json();
+      renderPinnedConstraints(data.pinned_constraints || []);
+    }
+  } catch (_) {}
 }
 
 (() => {
@@ -3118,6 +3197,7 @@ function updateContextUsageWidget(snapshot = null) {
   const setOpen = (open) => {
     popover.classList.toggle("hidden", !open);
     btn.setAttribute("aria-expanded", open ? "true" : "false");
+    if (open) syncThreadContextState();
   };
   btn.addEventListener("click", (event) => {
     event.stopPropagation();
@@ -3131,6 +3211,81 @@ function updateContextUsageWidget(snapshot = null) {
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && !popover.classList.contains("hidden")) {
       setOpen(false);
+    }
+  });
+
+  const pinInput = $("#contextPinInput");
+  const pinAddBtn = $("#contextPinAddBtn");
+  const addPin = async () => {
+    const text = (pinInput?.value || "").trim();
+    if (!text) return;
+    if (!threadId) threadId = `task-${Math.random().toString(16).slice(2, 10)}`;
+    try {
+      const res = await serviceFetch(`/threads/${encodeURIComponent(threadId)}/pin-constraint`, {
+        method: "POST",
+        body: { text },
+      });
+      if (res.ok) {
+        const data = await res.json();
+        renderPinnedConstraints(data.pinned_constraints || []);
+        if (pinInput) pinInput.value = "";
+        addNotice(`已钉住规则：${text}`, "info");
+      }
+    } catch (_) {}
+  };
+  pinAddBtn?.addEventListener("click", addPin);
+  pinInput?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      addPin();
+    }
+  });
+
+  $("#contextCompactBtn")?.addEventListener("click", async () => {
+    if (!threadId) {
+      addNotice("当前尚无活跃会话内容可压缩。", "info");
+      return;
+    }
+    try {
+      const res = await serviceFetch(`/threads/${encodeURIComponent(threadId)}/compact`, {
+        method: "POST",
+        body: { focus: "" },
+      });
+      if (res.ok) {
+        const data = await res.json();
+        addNotice(
+          `已完成上下文压缩（约 ${formatCompactTokens(data.before_tokens_approx)} → ${formatCompactTokens(data.after_tokens_approx)} token），下轮对话自动生效。`,
+          "info",
+        );
+        setOpen(false);
+      }
+    } catch (_) {
+      addNotice("上下文压缩失败，请稍后重试。", "warning");
+    }
+  });
+
+  $("#contextHandoffBtn")?.addEventListener("click", async () => {
+    if (!threadId) {
+      addNotice("当前尚无活跃会话可交接。", "info");
+      return;
+    }
+    try {
+      const res = await serviceFetch(`/threads/${encodeURIComponent(threadId)}/handoff`, {
+        method: "POST",
+        body: { focus: "" },
+      });
+      if (res.ok) {
+        const data = await res.json();
+        threadId = data.new_thread_id;
+        messages.replaceChildren();
+        updateChatSessionHeader("交接新会话");
+        updateContextUsageWidget(null);
+        renderPinnedConstraints(data.pinned_constraints || []);
+        addNotice("已携带任务现场笔记与钉住规则开启新会话，可直接继续下达指令。", "info");
+        setOpen(false);
+      }
+    } catch (_) {
+      addNotice("开启交接新会话失败，请稍后重试。", "warning");
     }
   });
 })();
@@ -4923,6 +5078,31 @@ form.addEventListener("submit", async (submitEvent) => {
   submitEvent.preventDefault();
   const instruction = input.value.trim();
   if (!instruction) return;
+  if (/^\/compact(?:\s|$)/i.test(instruction) && !isTaskBusy) {
+    const focus = instruction.replace(/^\/compact\s*/i, "").trim();
+    input.value = "";
+    syncComposerPrimaryAction();
+    if (!threadId) {
+      addNotice("当前尚无活跃会话内容可压缩。", "info");
+      return;
+    }
+    try {
+      const res = await serviceFetch(`/threads/${encodeURIComponent(threadId)}/compact`, {
+        method: "POST",
+        body: { focus },
+      });
+      if (res.ok) {
+        const data = await res.json();
+        addNotice(
+          `已完成上下文压缩（约 ${formatCompactTokens(data.before_tokens_approx)} → ${formatCompactTokens(data.after_tokens_approx)} token）${focus ? `，重点保留：${focus}` : ""}。`,
+          "info",
+        );
+      }
+    } catch (_) {
+      addNotice("上下文压缩失败，请稍后重试。", "warning");
+    }
+    return;
+  }
   const sendingAttachments = [...pendingAttachments];
   input.value = "";
   pendingAttachments = [];

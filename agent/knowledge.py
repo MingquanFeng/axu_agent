@@ -285,7 +285,7 @@ def search_knowledge_index(
 
     terms = _query_terms(cleaned)
     lowered = cleaned.lower()
-    ranked: list[tuple[float, dict[str, Any]]] = []
+    prelim: list[tuple[float, dict[str, Any]]] = []
     for row_id, rel_path, heading, content in rows:
         combined = f"{rel_path} {heading} {content}"
         score = fts_scores.get(int(row_id), 0.0)
@@ -293,9 +293,7 @@ def search_knowledge_index(
             score += 20.0
         if terms:
             score += len(terms & _query_terms(combined)) * 5.0
-        if score <= 0:
-            continue
-        ranked.append((
+        prelim.append((
             score,
             {
                 "rel_path": rel_path,
@@ -304,6 +302,24 @@ def search_knowledge_index(
                 "score": round(score, 2),
             },
         ))
+
+    # 可选向量语义混合重排（复用 TOOL_EMBEDDING_*；未配置时零网络开销直接回退 FTS5）
+    from .context_ops import cosine_similarity, embed_texts_optional
+    pool = sorted(prelim, key=lambda item: (-item[0], item[1]["rel_path"]))[: max(bounded_limit * 4, 24)]
+    vecs = embed_texts_optional([cleaned, *(f"{p[1]['heading']}\n{p[1]['snippet']}" for p in pool)]) if pool else None
+
+    ranked: list[tuple[float, dict[str, Any]]] = []
+    for idx, (score, item) in enumerate(pool):
+        sem_bonus = 0.0
+        if vecs is not None and len(vecs) == len(pool) + 1:
+            sim = cosine_similarity(vecs[0], vecs[idx + 1])
+            if sim >= 0.42:
+                sem_bonus = sim * 18.0
+        total_score = score + sem_bonus
+        if total_score <= 0:
+            continue
+        item["score"] = round(total_score, 2)
+        ranked.append((total_score, item))
 
     ranked.sort(key=lambda item: (-item[0], item[1]["rel_path"]))
     return [item[1] for item in ranked[:bounded_limit]]

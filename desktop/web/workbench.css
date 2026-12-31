@@ -1593,7 +1593,23 @@ html[data-theme="dark"] .composer:has(.send-button.is-busy)::after { color: rgba
 .context-usage-btn { width: 30px; height: 30px; }
 .context-ring-svg { width: 17px; height: 17px; }
 .context-ring-track, .context-ring-fill { stroke-width: 2.2; }
-.context-usage-popover { border-radius: 16px; border-color: rgba(15, 23, 42, 0.10); box-shadow: 0 4px 12px rgba(15, 23, 42, 0.06), 0 16px 36px -8px rgba(15, 23, 42, 0.14); }
+.context-usage-popover { border-radius: 16px; width: 344px; max-height: 580px; overflow-y: auto; border-color: rgba(15, 23, 42, 0.10); box-shadow: 0 4px 12px rgba(15, 23, 42, 0.06), 0 16px 36px -8px rgba(15, 23, 42, 0.14); }
+.context-popover-section { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+.context-popover-section summary { font-size: 12px; font-weight: 600; color: var(--muted); cursor: pointer; user-select: none; }
+.context-section-head { font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 6px; }
+.context-consumer-list, .context-pinned-list { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.context-consumer-list li { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--ink); }
+.context-consumer-list li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.context-consumer-list li strong { font-variant-numeric: tabular-nums; flex-shrink: 0; color: var(--muted); }
+.context-pinned-list li { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 12px; color: var(--ink); background: rgba(15, 23, 42, 0.04); padding: 4px 8px; border-radius: 8px; }
+.context-pinned-list li button { border: none; background: transparent; color: var(--muted); cursor: pointer; font-size: 13px; padding: 0 2px; flex-shrink: 0; }
+.context-pinned-list li button:hover { color: #dc2626; }
+.context-empty-tip { font-size: 11px; color: var(--muted); background: transparent !important; padding: 0 !important; }
+.context-pin-form { display: flex; gap: 6px; margin-top: 6px; }
+.context-pin-form input { flex: 1; min-width: 0; font-size: 12px; padding: 5px 8px; border-radius: 8px; border: 1px solid var(--line); background: transparent; color: var(--ink); }
+.context-pin-form button, .context-popover-actions button { font-size: 12px; font-weight: 500; padding: 5px 10px; border-radius: 8px; border: 1px solid var(--line); background: transparent; color: var(--ink); cursor: pointer; }
+.context-pin-form button:hover, .context-popover-actions button:hover { background: rgba(43, 95, 224, 0.08); border-color: #2b5fe0; color: #1d4ed8; }
+.context-popover-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
 .cancel-inline { width: 30px; min-width: 30px; height: 30px; border-radius: 999px; }
 .send-button {
   width: 30px; min-width: 30px; height: 30px; border-radius: 999px;

@@ -251,6 +251,26 @@
                       </div>
                     </div>
                     <div class="context-popover-meta" id="contextUsageMeta">发送消息后显示实时上下文占用</div>
+                    <details class="context-popover-section" id="contextConsumersSection">
+                      <summary>占用明细（Top 项）</summary>
+                      <ul class="context-consumer-list" id="contextTopConsumers">
+                        <li class="context-empty-tip">暂无占用明细</li>
+                      </ul>
+                    </details>
+                    <div class="context-popover-section">
+                      <div class="context-section-head">已钉住规则（压缩永不删除）</div>
+                      <ul class="context-pinned-list" id="contextPinnedList">
+                        <li class="context-empty-tip">暂无手动钉住规则</li>
+                      </ul>
+                      <div class="context-pin-form">
+                        <input id="contextPinInput" type="text" maxlength="200" placeholder="输入不可违反的规则，如：不要动 data/">
+                        <button id="contextPinAddBtn" type="button">钉住</button>
+                      </div>
+                    </div>
+                    <div class="context-popover-actions">
+                      <button id="contextCompactBtn" type="button" title="生成结构化摘要，下轮发送立即生效">压缩上下文</button>
+                      <button id="contextHandoffBtn" type="button" title="携带任务现场笔记开启新会话">带现场开新会话</button>
+                    </div>
                   </div>
                 </div>
                 <button class="pause-inline hidden" id="pauseButton" type="button" aria-label="暂停" title="暂停"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="5" width="3.8" height="14" rx="1.2"/><rect x="13.7" y="5" width="3.8" height="14" rx="1.2"/></svg></button>

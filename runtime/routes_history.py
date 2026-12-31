@@ -999,6 +999,142 @@ def update_thread_meta_route(
     return updated
 
 
+class PinConstraintRequest(BaseModel):
+    text: str = Field(..., min_length=1, max_length=200)
+
+
+class CompactThreadRequest(BaseModel):
+    focus: str = Field(default="", max_length=240)
+
+
+@router.get("/threads/{thread_id}/context-state")
+def get_thread_context_state_route(thread_id: str) -> dict:
+    """读取会话的手动钉住约束与手动压缩摘要状态。"""
+    from runtime import server as server_mod
+
+    return server_mod.app.state.runtime_store.get_thread_context_state(thread_id)
+
+
+@router.post("/threads/{thread_id}/pin-constraint")
+def add_thread_pin_constraint_route(thread_id: str, payload: PinConstraintRequest) -> dict:
+    """向指定会话添加一条用户手动钉住约束（压缩时永不截断）。"""
+    from runtime import server as server_mod
+
+    store = server_mod.app.state.runtime_store
+    current = store.get_thread_context_state(thread_id)
+    cleaned = " ".join(payload.text.split()).strip()
+    if not cleaned:
+        raise HTTPException(status_code=422, detail="约束内容不能为空")
+    pinned = list(current["pinned_constraints"])
+    if cleaned not in pinned:
+        pinned.append(cleaned)
+    return store.set_thread_pinned_constraints(thread_id, pinned)
+
+
+@router.delete("/threads/{thread_id}/pin-constraint")
+def remove_thread_pin_constraint_route(
+    thread_id: str,
+    text: str = Query(..., min_length=1, max_length=200),
+) -> dict:
+    """从指定会话移除一条手动钉住约束。"""
+    from runtime import server as server_mod
+
+    store = server_mod.app.state.runtime_store
+    current = store.get_thread_context_state(thread_id)
+    target = " ".join(text.split()).strip()
+    pinned = [c for c in current["pinned_constraints"] if c != target]
+    return store.set_thread_pinned_constraints(thread_id, pinned)
+
+
+@router.post("/threads/{thread_id}/compact")
+def compact_thread_route(
+    thread_id: str,
+    payload: CompactThreadRequest | None = None,
+    scope: HistoryScope = "current",
+) -> dict:
+    """手动触发 /compact：生成结构化现场摘要并持久化，下轮调用自动生效。"""
+    from agent.context_ops import build_handoff_note, estimate_messages_tokens
+    from agent.middleware.custom import _llm_digest, _split_turn_groups
+    from runtime import server as server_mod
+
+    store = server_mod.app.state.runtime_store
+    focus = (payload.focus if payload else "").strip()
+    state_meta = store.get_thread_context_state(thread_id)
+    raw_messages: list = []
+    todos: list = []
+    try:
+        agent = server_mod.get_agent()
+        snapshot = agent.get_state({"configurable": {"thread_id": thread_id}})
+        if snapshot and isinstance(snapshot.values, dict):
+            raw_messages = list(snapshot.values.get("messages") or [])
+            todos = list(snapshot.values.get("todos") or [])
+    except Exception:
+        pass
+
+    before_tokens = estimate_messages_tokens(raw_messages) if raw_messages else 0
+    note = build_handoff_note(
+        raw_messages,
+        todos=todos,
+        pinned_constraints=state_meta["pinned_constraints"],
+        focus=focus,
+    )
+    if raw_messages:
+        digest = _llm_digest(_split_turn_groups(raw_messages))
+        if digest:
+            note += "\n\n## 模型补充要点\n" + digest
+    saved = store.set_thread_compact_summary(thread_id, note)
+    after_tokens = estimate_messages_tokens([type("M", (), {"content": saved["compact_summary"]})()]) if saved["compact_summary"] else 0
+    return {
+        "thread_id": thread_id,
+        "compacted": True,
+        "before_tokens_approx": before_tokens,
+        "after_tokens_approx": after_tokens,
+        "summary": saved["compact_summary"],
+        "pinned_constraints": saved["pinned_constraints"],
+    }
+
+
+@router.post("/threads/{thread_id}/handoff")
+def handoff_thread_route(
+    thread_id: str,
+    payload: CompactThreadRequest | None = None,
+) -> dict:
+    """生成任务现场交接笔记并创建携带现场的新会话 ID，供一键开启新会话续航。"""
+    import uuid
+    from agent.context_ops import build_handoff_note
+    from runtime import server as server_mod
+
+    store = server_mod.app.state.runtime_store
+    focus = (payload.focus if payload else "").strip()
+    state_meta = store.get_thread_context_state(thread_id)
+    raw_messages: list = []
+    todos: list = []
+    try:
+        agent = server_mod.get_agent()
+        snapshot = agent.get_state({"configurable": {"thread_id": thread_id}})
+        if snapshot and isinstance(snapshot.values, dict):
+            raw_messages = list(snapshot.values.get("messages") or [])
+            todos = list(snapshot.values.get("todos") or [])
+    except Exception:
+        pass
+
+    note = build_handoff_note(
+        raw_messages,
+        todos=todos,
+        pinned_constraints=state_meta["pinned_constraints"],
+        focus=focus,
+    )
+    new_thread_id = f"task-{uuid.uuid4().hex[:8]}"
+    store.set_thread_pinned_constraints(new_thread_id, state_meta["pinned_constraints"])
+    store.set_thread_compact_summary(new_thread_id, note)
+    return {
+        "source_thread_id": thread_id,
+        "new_thread_id": new_thread_id,
+        "handoff_note": note,
+        "pinned_constraints": state_meta["pinned_constraints"],
+    }
+
+
 @router.get("/threads/messages")
 def get_thread_messages(
     thread_id: str = Query(..., min_length=1, max_length=256),

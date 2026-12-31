@@ -1413,6 +1413,13 @@ class AgentContext:
     observed_workspace: str = field(default="", repr=False, compare=False)
     file_digests: dict[str, dict[str, Any]] = field(default_factory=dict, repr=False, compare=False)
     key_constraints: list[str] = field(default_factory=list, repr=False, compare=False)
+    # 上下文工程增强状态：滑动校准系数、增量滚动摘要、用户手动钉住约束、大结果落盘记录、手动压缩摘要。
+    token_calibration_ratio: float = field(default=1.0, repr=False, compare=False)
+    rolling_summary: str = field(default="", repr=False, compare=False)
+    rolling_summary_cutoff: int = field(default=0, repr=False, compare=False)
+    pinned_constraints: list[str] = field(default_factory=list, repr=False, compare=False)
+    offloaded_tools: list[dict[str, Any]] = field(default_factory=list, repr=False, compare=False)
+    manual_compact_summary: str = field(default="", repr=False, compare=False)
     _abort_lock: threading.Lock = field(default_factory=threading.Lock, init=False, repr=False, compare=False)
     _abort_callbacks: dict[int, Callable[[], None]] = field(default_factory=dict, init=False, repr=False, compare=False)
     _abort_seq: int = field(default=0, init=False, repr=False, compare=False)
